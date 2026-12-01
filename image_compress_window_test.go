@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -40,7 +43,7 @@ func TestImageCompressWindowEmptyAndSettings(t *testing.T) {
 	s.syncSettingDrafts()
 	tt := ui.NewTester(s.view, 1000, 760)
 	tt.Frame()
-	for _, text := range []string{"图片压缩", "拖入图片或点击选择", "开始压缩", "队列还是空的", "本地压缩", "TinyPNG 云"} {
+	for _, text := range []string{"图片压缩", "压缩队列", "把图片拖到这里", "选择图片", "开始压缩", "一键覆盖", "本地压缩", "TinyPNG 云"} {
 		if !tt.HasText(text) {
 			t.Errorf("空态缺少 %q：%q", text, tt.Texts())
 		}
@@ -78,10 +81,39 @@ func TestImageCompressWindowMixedItems(t *testing.T) {
 	tt := ui.NewTester(s.view, 1000, 760)
 	tt.Frame()
 	// 行内操作已改成图标按钮，文字不再出现在界面里，改由 Tooltip 承担说明。
-	for _, text := range []string{"done.png", "减少 99%", "bad.jpg", "读取图片失败", "已完成 1/2"} {
+	for _, text := range []string{"done.png", "减少 99%", "bad.jpg", "读取图片失败", "已完成 1/2", "一键覆盖"} {
 		if !tt.HasText(text) {
 			t.Errorf("列表缺少 %q：%q", text, tt.Texts())
 		}
+	}
+}
+
+// 压缩中的卡片不能整块没按钮：执行位保留一个禁用的占位，「移除」仍然可用。
+func TestImageCompressProcessingItemKeepsButtons(t *testing.T) {
+	a := newTestApp()
+	s := &imageCompressSession{
+		app: a,
+		items: []*imageCompressItem{
+			{ID: 1, SourcePath: "/tmp/busy.png", Format: imageFormatPNG, OriginalSize: 2000, Status: tinyProcessing},
+		},
+	}
+	tt := ui.NewTester(s.view, 1000, 760)
+	tt.Frame()
+	if !tt.HasText("正在压缩…") {
+		t.Fatalf("压缩中状态文案缺失：%q", tt.Texts())
+	}
+	// 占位按钮只负责占位，点了不会改变状态（Tester 对禁用按钮不报错，看状态更可靠）。
+	if err := tt.Click("压缩中"); err != nil {
+		t.Fatalf("占位按钮应当可以命中：%v", err)
+	}
+	if s.items[0].Status != tinyProcessing {
+		t.Fatalf("点占位按钮不应改变状态：%v", s.items[0].Status)
+	}
+	if err := tt.Click("移除"); err != nil {
+		t.Fatalf("压缩中的卡片也应能点「移除」：%v", err)
+	}
+	if len(s.items) != 0 {
+		t.Fatalf("点击移除后队列应为空：%+v", s.items)
 	}
 }
 
@@ -102,6 +134,53 @@ func TestImageCompressTinyPNGSettings(t *testing.T) {
 	}
 	if tt.HasText("12345678") {
 		t.Fatal("界面不能展示完整 API Key")
+	}
+}
+
+func TestImageCompressHeaderQuotaAndEngineOrder(t *testing.T) {
+	a := newTestApp()
+	a.settings.ImageCompress.Engine = "tinypng"
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "test-key-12345678", Usage: 42}}
+	tt := ui.NewTester((&imageCompressSession{app: a}).view, 1000, 760)
+	tt.Frame()
+	if !tt.HasText("本月剩余 458 次") {
+		t.Fatalf("云端模式应显示剩余额度：%q", tt.Texts())
+	}
+	texts := tt.Texts()
+	cloud, local := -1, -1
+	for i, text := range texts {
+		switch text {
+		case "TinyPNG 云":
+			cloud = i
+		case "本地压缩":
+			local = i
+		}
+	}
+	if cloud < 0 || local < 0 || cloud > local {
+		t.Fatalf("TinyPNG 云应排在本地压缩前面：%q", texts)
+	}
+
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "test-key-12345678", Usage: tinyPNGFreeQuota}}
+	tt = ui.NewTester((&imageCompressSession{app: a}).view, 1000, 760)
+	tt.Frame()
+	if !tt.HasText("本月额度已用完") || tt.HasText("本月剩余 0 次") {
+		t.Fatalf("额度用完后应只提示已用完：%q", tt.Texts())
+	}
+
+	a.settings.ImageCompress.TinyPNGKeys = nil
+	tt = ui.NewTester((&imageCompressSession{app: a}).view, 1000, 760)
+	tt.Frame()
+	if tt.HasText("本月剩余 500 次") {
+		t.Fatalf("没有 Key 时不应显示额度：%q", tt.Texts())
+	}
+
+	// 切回本地引擎：Key 还在，但额度跟本地压缩无关，不该占标题栏。
+	a.settings.ImageCompress.Engine = "local"
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "test-key-12345678", Usage: 42}}
+	tt = ui.NewTester((&imageCompressSession{app: a}).view, 1000, 760)
+	tt.Frame()
+	if tt.HasText("本月剩余 458 次") {
+		t.Fatalf("本地模式不应显示云端额度：%q", tt.Texts())
 	}
 }
 
@@ -144,6 +223,280 @@ func TestImageCompressManualBatchAndSingleStart(t *testing.T) {
 	}
 }
 
+// probeEngine 记录同时进行的压缩数。gate > 0 时会挂起请求，直到同时挂起的
+// 数量达到 gate 才一起放行——串行实现永远等不到这一步，只会超时。
+type probeEngine struct {
+	mu     sync.Mutex
+	active int
+	peak   int
+	calls  int
+	gate   int
+	delay  time.Duration
+	open   chan struct{}
+	data   []byte
+}
+
+func (e *probeEngine) Compress(ctx context.Context, input []byte, format string, opts imageCompressOptions) (imageCompressResult, error) {
+	e.mu.Lock()
+	e.active++
+	e.calls++
+	if e.active > e.peak {
+		e.peak = e.active
+	}
+	if e.gate > 0 && e.active == e.gate {
+		close(e.open)
+	}
+	e.mu.Unlock()
+	if e.gate > 0 {
+		select {
+		case <-e.open:
+		case <-time.After(3 * time.Second):
+		}
+	} else if e.delay > 0 {
+		time.Sleep(e.delay)
+	}
+	e.mu.Lock()
+	e.active--
+	e.mu.Unlock()
+	return imageCompressResult{Data: e.data, Width: 24, Height: 24, KeyIndex: -1}, nil
+}
+
+func (e *probeEngine) peakCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.peak
+}
+
+func (e *probeEngine) callCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.calls
+}
+
+// runBatch 启动批量并在测试协程里代替主线程消费回调，直到批次结束。
+func runBatch(t *testing.T, s *imageCompressSession) {
+	t.Helper()
+	s.startAll()
+	drainUntilIdle(t, s)
+}
+
+// drainUntilIdle 在测试协程里代替主线程消费回调，直到没有在飞的压缩。
+func drainUntilIdle(t *testing.T, s *imageCompressSession) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s.drainDispatch()
+		if !s.running && s.inflight == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("批量没有在超时内跑完：running=%v inflight=%d", s.running, s.inflight)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func newBatchSession(t *testing.T, a *app, count int) *imageCompressSession {
+	t.Helper()
+	data := testImageBytes(t, imageFormatPNG, 24, 24)
+	dir := t.TempDir()
+	items := make([]*imageCompressItem, 0, count)
+	for i := 0; i < count; i++ {
+		path := filepath.Join(dir, fmt.Sprintf("shot-%d.png", i))
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, &imageCompressItem{ID: i + 1, SourcePath: path, Format: imageFormatPNG, Status: tinyPending})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	return &imageCompressSession{app: a, ctx: ctx, items: items}
+}
+
+// 云端批量应并发上传：串行时批量耗时随张数线性增长。
+func TestImageCompressCloudBatchRunsConcurrently(t *testing.T) {
+	a := newTestApp()
+	a.settings.ImageCompress.Engine = "tinypng"
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "test-key-12345678"}}
+	s := newBatchSession(t, a, 5)
+
+	engine := &probeEngine{gate: defaultCloudConcurrency, open: make(chan struct{}), data: testImageBytes(t, imageFormatPNG, 24, 24)}
+	restore := newCompressEngine
+	newCompressEngine = func(string, []TinyPNGKey) imageCompressEngine { return engine }
+	defer func() { newCompressEngine = restore }()
+
+	runBatch(t, s)
+	if got := engine.peakCount(); got < 2 {
+		t.Fatalf("云端批量应并发上传，实际同时最多 %d 张", got)
+	}
+	for _, item := range s.items {
+		if item.Status != tinyDone {
+			t.Fatalf("批量结束后应全部完成：%+v", item)
+		}
+	}
+}
+
+// 本地压缩是纯 CPU，仍然保持串行，避免和界面抢核。
+func TestImageCompressLocalBatchStaysSerial(t *testing.T) {
+	a := newTestApp()
+	a.settings.ImageCompress.Engine = "local"
+	s := newBatchSession(t, a, 3)
+
+	engine := &probeEngine{delay: 20 * time.Millisecond, data: testImageBytes(t, imageFormatPNG, 24, 24)}
+	restore := newCompressEngine
+	newCompressEngine = func(string, []TinyPNGKey) imageCompressEngine { return engine }
+	defer func() { newCompressEngine = restore }()
+
+	runBatch(t, s)
+	if got := engine.peakCount(); got != 1 {
+		t.Fatalf("本地批量应保持串行，实际同时 %d 张", got)
+	}
+}
+
+// staleUsageEngine 模拟并发下服务端一直回传同一个旧用量（Compression-Count 乱序）。
+type staleUsageEngine struct {
+	data  []byte
+	usage int
+	mu    sync.Mutex
+	calls int
+}
+
+func (e *staleUsageEngine) Compress(context.Context, []byte, string, imageCompressOptions) (imageCompressResult, error) {
+	e.mu.Lock()
+	e.calls++
+	e.mu.Unlock()
+	return imageCompressResult{Data: e.data, Width: 24, Height: 24, KeyIndex: 0, Usage: e.usage}, nil
+}
+
+// 并发压缩时服务端回传的用量会乱序，本地必须按每次成功压缩累加，
+// 否则 14 张压完额度只少 3 次。
+func TestImageCompressCountsUsagePerImage(t *testing.T) {
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	a.settings.ImageCompress.Engine = "tinypng"
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{
+		{Key: "app-key", Usage: 12, UsageMonth: time.Now().Format("2006-01")},
+	}
+	s := newBatchSession(t, a, 4)
+
+	engine := &staleUsageEngine{data: testImageBytes(t, imageFormatPNG, 24, 24), usage: 13}
+	restore := newCompressEngine
+	newCompressEngine = func(string, []TinyPNGKey) imageCompressEngine { return engine }
+	defer func() { newCompressEngine = restore }()
+
+	runBatch(t, s)
+	if got := a.settings.ImageCompress.TinyPNGKeys[0].Usage; got != 16 {
+		t.Fatalf("4 张压缩应把当月用量从 12 累加到 16，实际 %d", got)
+	}
+}
+
+// bumpTinyPNGUsage 的对账规则：本地累加、服务端更大时对齐、跨月清零、老配置保留用量。
+func TestTinyPNGUsageAccounting(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local)
+	key := TinyPNGKey{Key: "k", Usage: 12, UsageMonth: "2026-12"}
+	bumpTinyPNGUsage(&key, 13, now)
+	bumpTinyPNGUsage(&key, 13, now) // 乱序回来的旧值
+	if key.Usage != 14 {
+		t.Fatalf("两次成功压缩应累加到 14，实际 %d", key.Usage)
+	}
+	bumpTinyPNGUsage(&key, 40, now) // 这把 Key 在别处也用过，服务端更高
+	if key.Usage != 40 {
+		t.Fatalf("服务端更高时应对齐到服务端，实际 %d", key.Usage)
+	}
+	bumpTinyPNGUsage(&key, 0, time.Date(2027, 1, 2, 9, 0, 0, 0, time.Local))
+	if key.Usage != 1 || key.UsageMonth != "2027-01" {
+		t.Fatalf("跨月应从 0 重新计数，实际 %+v", key)
+	}
+	legacy := TinyPNGKey{Key: "old", Usage: 12}
+	bumpTinyPNGUsage(&legacy, 0, now)
+	if legacy.Usage != 13 || legacy.UsageMonth != "2026-12" {
+		t.Fatalf("老配置应保留原用量再加一，实际 %+v", legacy)
+	}
+}
+
+// 全部完成后「开始压缩」还能再点一次：切引擎或改完参数不满意想重压，不该逼用户重新选图。
+func TestImageCompressStartAgainRecompressesDoneItems(t *testing.T) {
+	a := newTestApp()
+	a.settings.ImageCompress.Engine = "local"
+	s := newBatchSession(t, a, 2)
+
+	engine := &probeEngine{delay: time.Millisecond, data: testImageBytes(t, imageFormatPNG, 24, 24)}
+	restore := newCompressEngine
+	newCompressEngine = func(string, []TinyPNGKey) imageCompressEngine { return engine }
+	defer func() { newCompressEngine = restore }()
+
+	runBatch(t, s)
+	if got := engine.callCount(); got != 2 {
+		t.Fatalf("首次批量应压 2 张，实际 %d 次", got)
+	}
+
+	// 换引擎后点标题栏的「开始压缩」：已完成的两张都要重新进入队列。
+	a.settings.ImageCompress.Engine = "tinypng"
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "app-key"}}
+	tt := ui.NewTester(s.view, 1000, 760)
+	tt.Frame()
+	if err := tt.Click("开始压缩"); err != nil {
+		t.Fatalf("全部完成后「开始压缩」应仍可点击：%v", err)
+	}
+	drainUntilIdle(t, s)
+	if got := engine.callCount(); got != 4 {
+		t.Fatalf("再次开始压缩应把 2 张重压一遍，累计 %d 次", got)
+	}
+	for _, item := range s.items {
+		if item.Status != tinyDone || len(item.Data) == 0 {
+			t.Fatalf("重压结束后应回到已完成并带结果：%+v", item)
+		}
+	}
+}
+
+// 并发张数来自配置：零值按默认，超出 1–6 的落到边界上。
+func TestImageCompressCloudConcurrencyFromSettings(t *testing.T) {
+	cases := []struct {
+		value int
+		want  int
+	}{
+		{0, defaultCloudConcurrency},
+		{-3, defaultCloudConcurrency},
+		{1, 1},
+		{4, 4},
+		{9, maxCloudConcurrency},
+	}
+	for _, tc := range cases {
+		cfg := ImageCompressSettings{CloudConcurrency: tc.value}
+		if got := cloudConcurrency(cfg); got != tc.want {
+			t.Fatalf("CloudConcurrency=%d 应得到 %d，实际 %d", tc.value, tc.want, got)
+		}
+	}
+
+	a := newTestApp()
+	a.settings.ImageCompress.Engine = "tinypng"
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "test-key-12345678"}}
+	a.settings.ImageCompress.CloudConcurrency = 2
+	s := newBatchSession(t, a, 4)
+
+	engine := &probeEngine{gate: 5, open: make(chan struct{}), data: testImageBytes(t, imageFormatPNG, 24, 24)}
+	restore := newCompressEngine
+	newCompressEngine = func(string, []TinyPNGKey) imageCompressEngine { return engine }
+	defer func() { newCompressEngine = restore }()
+
+	runBatch(t, s)
+	if got := engine.peakCount(); got != 2 {
+		t.Fatalf("并发张数应听配置的 2，实际同时 %d 张", got)
+	}
+}
+
+// 没有已完成结果时「一键覆盖」只给提示，不进入确认流程。
+func TestImageCompressOverwriteAllWithoutResults(t *testing.T) {
+	a := newTestApp()
+	s := &imageCompressSession{app: a, items: []*imageCompressItem{
+		{ID: 1, SourcePath: "/tmp/a.png", Status: tinyPending},
+	}}
+	s.overwriteAll()
+	if s.overwriting || s.notice != "没有可覆盖的已完成图片" {
+		t.Fatalf("没有已完成图片时不应进入覆盖流程：overwriting=%v notice=%q", s.overwriting, s.notice)
+	}
+}
+
 func TestConfigMigrationAddsImageCompressDefaults(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.SchemaVersion = 10
@@ -154,8 +507,38 @@ func TestConfigMigrationAddsImageCompressDefaults(t *testing.T) {
 	if got.Engine != "local" || !got.Enabled || got.JPEGQuality != 80 || got.WebPQuality != 80 || got.PNGLevel != 3 || got.MaxEdge != 0 {
 		t.Fatalf("v10→v13 默认值不正确：%+v", got)
 	}
-	if cfg.SchemaVersion != 14 {
-		t.Fatalf("版本应升到 14，实际 %d", cfg.SchemaVersion)
+	if !got.PNGLossy {
+		t.Fatal("新配置应默认开启 PNG 有损量化")
+	}
+	if got.CloudConcurrency != defaultCloudConcurrency {
+		t.Fatalf("云端并发张数应默认 %d，实际 %d", defaultCloudConcurrency, got.CloudConcurrency)
+	}
+	if cfg.SchemaVersion != 16 {
+		t.Fatalf("版本应升到 16，实际 %d", cfg.SchemaVersion)
+	}
+}
+
+// v15 给 PNGLossy 补默认值：老配置只做过无损压缩，切图基本压不动，需要补成开启。
+func TestConfigMigrationEnablesPNGLossy(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.SchemaVersion = 14
+	cfg.Settings.SchemaVersion = 14
+	cfg.Settings.ImageCompress.PNGLossy = false
+	migrateConfig(&cfg)
+	if !cfg.Settings.ImageCompress.PNGLossy {
+		t.Fatal("v14→v15 应默认开启 PNG 有损量化")
+	}
+}
+
+// v16 给云端批量加并发张数，老配置的零值补成默认的 3 张。
+func TestConfigMigrationAddsCloudConcurrency(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.SchemaVersion = 15
+	cfg.Settings.SchemaVersion = 15
+	cfg.Settings.ImageCompress.CloudConcurrency = 0
+	migrateConfig(&cfg)
+	if got := cfg.Settings.ImageCompress.CloudConcurrency; got != defaultCloudConcurrency {
+		t.Fatalf("v15→v16 应补成 %d 张，实际 %d", defaultCloudConcurrency, got)
 	}
 }
 

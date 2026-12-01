@@ -14,6 +14,29 @@ import (
 
 const tinyPNGMaxResponseSize = 128 << 20 // 防止异常响应把内存撑爆。
 
+// tinyPNGFreeQuota 是 TinyPNG 免费账号每月可用的压缩次数。API 只在成功压缩后回传
+// Compression-Count（当月已用），拿不到账号上限，所以剩余额度只能按免费额度反推；
+// 付费账号的剩余量会显示得偏保守。
+const tinyPNGFreeQuota = 500
+
+// bumpTinyPNGUsage 记一次成功压缩。用量必须按本地成功次数累加：并发压缩时服务端的
+// Compression-Count 是乱序返回的，直接覆盖会少记（14 张只涨了 3 次）。服务端数字
+// 更大说明这把 Key 在别处也用过，才对齐到服务端；跨月（UsageMonth 变了）从 0 重算。
+func bumpTinyPNGUsage(key *TinyPNGKey, serverUsage int, now time.Time) {
+	month := now.Format("2006-01")
+	switch {
+	case key.UsageMonth == "":
+		// 老配置没记月份：当作当月，保留已经攒下的用量。
+		key.UsageMonth = month
+	case key.UsageMonth != month:
+		key.Usage, key.UsageMonth = 0, month
+	}
+	key.Usage++
+	if serverUsage > key.Usage {
+		key.Usage = serverUsage
+	}
+}
+
 // tinyPNGEndpoint 是包级变量，测试用 httptest 替换，不访问真实服务。
 var tinyPNGEndpoint = "https://api.tinify.com/shrink"
 

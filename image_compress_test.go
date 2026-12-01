@@ -55,6 +55,144 @@ func TestLocalImageCompressorFormats(t *testing.T) {
 	}
 }
 
+// 平色 PNG（界面切图、图标）只有转成索引色才压得动，而且必须逐像素无损。
+func TestLocalImageCompressorPalettizesFlatPNG(t *testing.T) {
+	palette := []color.NRGBA{
+		{R: 255, G: 255, B: 255, A: 255},
+		{R: 32, G: 96, B: 160, A: 255},
+		{R: 12, G: 18, B: 24, A: 120},
+	}
+	src := image.NewNRGBA(image.Rect(0, 0, 240, 120))
+	for y := 0; y < 120; y++ {
+		for x := 0; x < 240; x++ {
+			src.SetNRGBA(x, y, palette[(x/16+y/16)%len(palette)])
+		}
+	}
+	var raw bytes.Buffer
+	if err := png.Encode(&raw, src); err != nil {
+		t.Fatal(err)
+	}
+	input := raw.Bytes()
+
+	result, err := (localImageCompressor{}).Compress(context.Background(), input, imageFormatPNG, imageCompressOptions{PNGLevel: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Data) >= len(input)/2 {
+		t.Fatalf("平色 PNG 应至少压掉一半，实际 %d → %d", len(input), len(result.Data))
+	}
+	decoded, err := decodeCompressImage(result.Data, imageFormatPNG)
+	if err != nil {
+		t.Fatalf("压缩结果无法解码：%v", err)
+	}
+	if _, ok := decoded.(*image.Paletted); !ok {
+		t.Fatalf("平色 PNG 应输出索引色，实际 %T", decoded)
+	}
+	for y := 0; y < 120; y++ {
+		for x := 0; x < 240; x++ {
+			want := src.NRGBAAt(x, y)
+			got := color.NRGBAModel.Convert(decoded.At(x, y)).(color.NRGBA)
+			if got != want {
+				t.Fatalf("索引色编码改变了像素 (%d,%d)：want %v, got %v", x, y, want, got)
+			}
+		}
+	}
+}
+
+// 关掉有损量化时，颜色超过 256 的图保持真彩色，压缩结果仍要能解码且不比原图大。
+func TestLocalImageCompressorKeepsTruecolorPNG(t *testing.T) {
+	input := testImageBytes(t, imageFormatPNG, 96, 64)
+	result, err := (localImageCompressor{}).Compress(context.Background(), input, imageFormatPNG, imageCompressOptions{PNGLevel: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Data) > len(input) {
+		t.Fatalf("压缩结果不应大于原图：%d > %d", len(result.Data), len(input))
+	}
+	if pngPalettedImage(mustDecodePNG(t, input)) != nil {
+		t.Fatal("测试图颜色数应超过调色板容量")
+	}
+}
+
+// 有损量化要能压动颜色超过 256 的切图，同时保留透明区域。
+// 测试图按真实切图的样子造：左边留透明，右边是上千种颜色的平色块，
+// 色块有明确边界（deflate 压得动），颜色数又超出调色板上限。
+func TestLocalImageCompressorQuantizesTruecolorPNG(t *testing.T) {
+	const width, height, block = 400, 200, 4
+	src := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			if x < 60 {
+				src.SetNRGBA(x, y, color.NRGBA{})
+				continue
+			}
+			seed := uint32((x/block)*73856093) ^ uint32((y/block)*19349663)
+			src.SetNRGBA(x, y, color.NRGBA{
+				R: uint8(seed >> 3), G: uint8(seed >> 11), B: uint8(seed >> 19), A: 255,
+			})
+		}
+	}
+	var raw bytes.Buffer
+	if err := png.Encode(&raw, src); err != nil {
+		t.Fatal(err)
+	}
+	input := raw.Bytes()
+	if pngPalettedImage(src) != nil {
+		t.Fatal("测试图颜色数应超过调色板容量")
+	}
+
+	result, err := (localImageCompressor{}).Compress(context.Background(), input, imageFormatPNG,
+		imageCompressOptions{PNGLevel: 6, PNGLossy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Data) >= len(input) {
+		t.Fatalf("量化后应小于原图，实际 %d → %d", len(input), len(result.Data))
+	}
+	decoded, err := decodeCompressImage(result.Data, imageFormatPNG)
+	if err != nil {
+		t.Fatalf("量化结果无法解码：%v", err)
+	}
+	paletted, ok := decoded.(*image.Paletted)
+	if !ok {
+		t.Fatalf("量化结果应为索引色，实际 %T", decoded)
+	}
+	if len(paletted.Palette) > pngMaxPaletteColors {
+		t.Fatalf("调色板不应超过 %d 色，实际 %d", pngMaxPaletteColors, len(paletted.Palette))
+	}
+	// 透明区必须还是透明，否则贴到页面上一整块黑。
+	for y := 0; y < height; y += 7 {
+		if got := color.NRGBAModel.Convert(paletted.At(10, y)).(color.NRGBA); got.A != 0 {
+			t.Fatalf("透明区域被量化成不透明 (%d,%d)：%v", 10, y, got)
+		}
+	}
+	if got := color.NRGBAModel.Convert(paletted.At(200, 100)).(color.NRGBA); got.A != 255 {
+		t.Fatalf("不透明区域被量化成半透明：%v", got)
+	}
+}
+
+// 关掉有损量化时，同样的图必须保持真彩色，不能偷偷量化。
+func TestLocalImageCompressorKeepsTruecolorWhenLossyDisabled(t *testing.T) {
+	input := testImageBytes(t, imageFormatPNG, 240, 160)
+	result, err := (localImageCompressor{}).Compress(context.Background(), input, imageFormatPNG,
+		imageCompressOptions{PNGLevel: 6, PNGLossy: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mustDecodePNG(t, result.Data).(*image.Paletted); ok {
+		t.Fatal("有损量化关闭时不应输出索引色")
+	}
+}
+
+func mustDecodePNG(t *testing.T, data []byte) image.Image {
+	t.Helper()
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
 func TestLocalImageCompressorResizeOnlyShrinks(t *testing.T) {
 	opts := imageCompressOptions{JPEGQuality: 80, WebPQuality: 80, PNGLevel: 6, MaxEdge: 40}
 	input := testImageBytes(t, imageFormatPNG, 96, 64)

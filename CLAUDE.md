@@ -109,7 +109,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 - 配置路径是 `mygo.App.Path(PathUserData)/config.json`，模型在 `model.go`（camelCase，对齐原 Tauri 项目的配置结构），读写与迁移在 `config.go`。
 - `loadConfig`：文件不存在时写默认配置；解析失败回退默认值并记录 `loadErr`，不阻塞启动。
-- `migrateConfig` 负责：补 `schemaVersion`、补默认快捷键、非 macOS 去掉旧版误录的 `Cmd`、补 `TargetLang`、补 OpenAI 默认 Base URL、重算 `Configured`。迁移必须逐级判断：v1→v2 给启动器搜索源补 `true`，v2→v3 给 VSCode 命令补 `code`，v3→v4 给 Fork 命令补 `fork`，v4→v5 给 Trae 命令补 `trae`；v5→v6 只新增网页搜索字段、v6→v7 只新增 AI 供应商字段，零值即可；v8→v9 把旧 OpenAI 翻译配置迁成 AI 供应商，v9→v10 把启动器变主入口（补 `Hotkeys.Launcher`、打开截图/翻译、老用户标记已完成引导），v10→v11 新增图片压缩默认值（本地引擎、JPEG/WebP 质量 80、PNG 优化、最长边 0），v11→v12 只给图片压缩补独立开关并默认打开、保留已有参数，v12→v13 把 PNG 的 `pngOptimize` 勾选框换成 0–6 的 `pngLevel`（勾选过映射 6、未勾选映射 0，旧字段读进 `LegacyPNGOptimize` 后清空），这些判断都必须在统一改写 schemaVersion 之前。不能统一用 `< configSchemaVersion`，否则 v2 用户显式关闭的搜索源会被覆盖。`LauncherEnabled` 字段已删除，启动器不可关闭。`persist()` 必须写 `configSchemaVersion`。
+- `migrateConfig` 负责：补 `schemaVersion`、补默认快捷键、非 macOS 去掉旧版误录的 `Cmd`、补 `TargetLang`、补 OpenAI 默认 Base URL、重算 `Configured`。迁移必须逐级判断：v1→v2 给启动器搜索源补 `true`，v2→v3 给 VSCode 命令补 `code`，v3→v4 给 Fork 命令补 `fork`，v4→v5 给 Trae 命令补 `trae`；v5→v6 只新增网页搜索字段、v6→v7 只新增 AI 供应商字段，零值即可；v8→v9 把旧 OpenAI 翻译配置迁成 AI 供应商，v9→v10 把启动器变主入口（补 `Hotkeys.Launcher`、打开截图/翻译、老用户标记已完成引导），v10→v11 新增图片压缩默认值（本地引擎、JPEG/WebP 质量 80、PNG 优化、最长边 0），v11→v12 只给图片压缩补独立开关并默认打开、保留已有参数，v12→v13 把 PNG 的 `pngOptimize` 勾选框换成 0–6 的 `pngLevel`（勾选过映射 6、未勾选映射 0，旧字段读进 `LegacyPNGOptimize` 后清空），v13→v14 补图片压缩触发词 `tiny`，v14→v15 把 `pngLossy` 补成开启（老配置只做过无损压缩，切图基本压不动），v15→v16 给 `cloudConcurrency`（云端并发张数）补默认值 3，这些判断都必须在统一改写 schemaVersion 之前。不能统一用 `< configSchemaVersion`，否则 v2 用户显式关闭的搜索源会被覆盖。`LauncherEnabled` 字段已删除，启动器不可关闭。`persist()` 必须写 `configSchemaVersion`。
 - 写入是原子的：先写 `.tmp` 再 `rename`，权限 `0600`。
 - **设置弹窗没有保存按钮**，快捷键、目标语言、开关等改动立刻 `persist()`；测试 `TestManualSaveButtonsRemoved` 会守住这个约定。
 - **翻译凭据和 AI 供应商的 API Key 目前明文存在 config.json**（原版用系统钥匙串），代码注释已标为后续迁移项。新增字段时不要假设已有加密。
@@ -192,11 +192,14 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 ### 图片压缩（`image_compress*.go`）
 
 - 启动器 `tiny` 调 `showImageCompressor()`，功能中心的图片压缩卡片提供独立开关与打开入口，关闭时隐藏窗口并同步移除命令；单例窗口关闭只隐藏。原生多选对话框和 `DroppedFiles()` 共用 `addPaths`，按绝对路径去重，只接受 PNG / JPEG / WebP；添加后只进入等待队列，不自动压缩或上传，由「开始压缩」/单项「压缩」显式启动。
-- 队列严格串行，`startAll` 连续处理等待项，`startOne` 只处理当前项，单项失败不阻塞其他图片。后台读取/压缩后用 `win.Update` 回主线程，并用条目 ID + `Generation` 丢弃重试前的旧结果；`main.go` 退出时取消 session context。
+- 调度由 `pump` 统一驱动：`startAll` 把 `batch` 置 true 后按引擎并发度补位（队列里有等待项时只压等待项；一张等待的都没有时，把已完成/失败的图片重置为等待再重压，供切引擎或改参数后重来），云端并发张数取配置 `CloudConcurrency`（`cloudConcurrency()` 夹到 1–6，零值按 `defaultCloudConcurrency`=3），本地压缩是纯 CPU 仍串行；`startOne` 只处理当前项，单项失败不阻塞其他图片。批次是否结束看 `inflight`（在飞数量），不能再用单个 `running` 布尔量。后台读取/压缩后用 `dispatch`（内部 `win.Update`）回主线程，并用条目 ID + `Generation` 丢弃重试前的旧结果；`main.go` 退出时取消 session context。测试里没有窗口，`dispatch` 把回调入队，由 `drainDispatch` 在测试协程执行，保持队列状态只被串行修改。
 - 本地引擎：PNG/JPEG 用标准库，WebP 用 CGo-free 的 `github.com/gen2brain/webp`（libwebp WASM 转纯 Go），缩放用 `golang.org/x/image/draw`。保留原格式，最长边只缩小不放大；未缩放且编码结果更大时保留原字节。
-- TinyPNG 上传 `POST https://api.tinify.com/shrink` 后下载 output URL；401/429 轮换 Key，记录 Compression-Count。最长边通过 TinyPNG resize transform 实现。`tinyPNGEndpoint` 是包级变量，测试用 `httptest`，不在测试里请求真实服务。
+- PNG 多一条索引色路径（`pngPalettedImage`）：颜色数 ≤256 时按原始 `At()` 颜色值建调色板编成 8 位索引色，与真彩色那份取更小者，像素完全一致——界面切图和图标这类平色图靠它才能压动，光靠标准库重新编码往往比原图还大。
+- 颜色数超过 256 时走有损量化（`image_compress_quantize.go` 的 `pngQuantizedImage`，受 `PNGLossy` 控制，默认开）：直方图按**预乘 RGBA** 打包统计（透明像素自然汇聚成一档，否则量化后透明区会变成不透明黑），再按「最宽通道范围 × 像素数」做中位切分到 256 档，调色板取各档加权平均，像素按唯一色缓存就近匹配。这条路径对应 quick-upload-image 里 libimagequant 的角色（Go 没有 CGo-free 的 imagequant，`github.com/xyproto/palgen`、`github.com/soniakeys/quant/median` 都会在 `color.RGBAModel` 换算里把 alpha 抹平，实测毁掉透明背景）。索引色那份固定用 `png.BestCompression` 编码：数据只有 1 字节/像素，最高级别实测只要几毫秒，沿用低级别会白亏约 15% 体积。
+- 选定级别没压小时，PNG 会再试一次最高级别（仅 `PNGLevel < 5`），因为用户的预期是「变小」而不是「按我选的级别变小」。真压不动时保留原字节，卡片文案是「已是最小，未再压缩」，不要再显示「减少 0%」。
+- TinyPNG 上传 `POST https://api.tinify.com/shrink` 后下载 output URL；401/429 轮换 Key，记录 Compression-Count；当月用量由 `bumpTinyPNGUsage` 按「本地每张 +1、服务端数字更大时对齐、`UsageMonth` 跨月清零」记账，不能直接用最后返回的 Compression-Count 覆盖——并发压缩时它乱序返回，会严重少记。最长边通过 TinyPNG resize transform 实现。`tinyPNGEndpoint` 是包级变量，测试用 `httptest`，不在测试里请求真实服务。
 - 「下载」在原图旁生成 `-tiny` 文件并重名追加序号；「覆盖原图」必须确认，校验结果可解码且格式一致后，以同目录临时文件 + 备份回滚替换，保留权限。ZIP 只含勾选且已完成的项，去除目录并处理重名。
-- 设置即时保存；TinyPNG 只维护一把 API Key（界面显示脱敏值、可替换或移除），但配置仍是明文。压缩设置是一张卡片 + 弹框：本地模式是 0–6 的 PNG 优化级别、JPEG/WebP 质量和最长边像素四格，云端模式只显示这一把 Key（最长边等本地参数不展示）。图片压缩窗口固定 1000×760，使用浅色卡片工作台、140 高的虚线拖放区和一行两列的压缩队列卡片（卡片内缩略图、文案和图标按钮同排，按钮文字只放在 Tooltip 里；缩略图在 `loadThumbnails` 里后台缩放成 96 像素位图，不能直接把原图交给 `ui.DecodeBitmap`）；文件对话框/确认/保存走 MyGo 原生 Dialog。
+- 设置即时保存；TinyPNG 只维护一把 API Key（界面显示脱敏值、可替换或移除），但配置仍是明文。压缩设置是一张卡片 + 弹框：本地模式是 0–6 的 PNG 优化级别、JPEG/WebP 质量和最长边像素四格，外加「PNG 有损量化（256 色）」勾选框（默认开），云端模式显示这一把 Key 和「同时压缩张数（1–6）」（默认 3，最长边等本地参数不展示）。标题栏的引擎切换是「TinyPNG 云」在前、「本地压缩」在后，云端模式且配了 Key 时左边显示 `本月剩余 N 次`（本地模式不显示）（`tinyPNGQuota` 用免费额度 500 减掉账本里记的当月用量推算，用完了显示「本月额度已用完」）。图片压缩窗口固定 1000×760，使用浅色卡片工作台：没有独立拖放面板，整块「压缩队列」面板本身就是拖放区（`panel.DroppedFiles()` / `panel.FileDragOver()`，拖入时描边高亮），标题栏右侧依次是打包下载选中、清空队列、一键覆盖、选择图片、开始压缩；队列里是一行两列的压缩卡片（卡片内缩略图、文案和图标按钮同排，按钮文字只放在 Tooltip 里；缩略图在 `loadThumbnails` 里后台缩放成 96 像素位图，不能直接把原图交给 `ui.DecodeBitmap`）；文件对话框/确认/保存走 MyGo 原生 Dialog。
 
 ### 快捷键
 
@@ -223,7 +226,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - `vscode_test.go` / `trae_test.go` 覆盖未知命令探测、shim 不覆盖已有文件、Windows 安装路径、缺失项目目录和项目模式；不会真的启动编辑器。
 - `websearch_test.go` 覆盖 URL 编码、触发词解析与补全、冲突校验、预设增删和占位符校验；打开浏览器通过注入函数断言，不会真的启动浏览器。
 - `ai_suppliers_test.go` 覆盖模型列表解析、保存校验、编辑/删除和页面渲染；保存测试把 `configPath` 指到临时目录，不写用户配置。
-- `image_compress*_test.go` 覆盖三种格式的真实编解码/缩放、TinyPNG 轮换与缩放转换（httptest）、另存重名、覆盖校验与回滚、ZIP 安全命名和窗口渲染；`tinyRename` 注入覆盖失败，不真实请求云端。
+- `image_compress*_test.go` 覆盖三种格式的真实编解码/缩放、无损索引色、有损量化（调色板不超过 256 色且透明区保持透明）、TinyPNG 轮换与缩放转换（httptest）、另存重名、覆盖校验与回滚、ZIP 安全命名和窗口渲染；`tinyRename` 注入覆盖失败，不真实请求云端。
 - Windows 专属代码在单独的 `windows-latest` job 运行，macOS 的测试覆盖不到。
 - 改动共享状态时加 `-race`；改 UI 行为时优先补 Tester 测试。
 

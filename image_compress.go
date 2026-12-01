@@ -18,7 +18,8 @@ const (
 type imageCompressOptions struct {
 	JPEGQuality int
 	WebPQuality int
-	PNGLevel    int // 0–6 的 PNG 优化级别，见 pngCompressionLevel
+	PNGLevel    int  // 0–6 的 PNG 优化级别，见 pngCompressionLevel
+	PNGLossy    bool // PNG 有损量化，颜色数超过 256 时生效
 	MaxEdge     int
 }
 
@@ -39,6 +40,7 @@ func compressOptionsFromSettings(s ImageCompressSettings) imageCompressOptions {
 		JPEGQuality: compressClampInt(s.JPEGQuality, 1, 100, 80),
 		WebPQuality: compressClampInt(s.WebPQuality, 1, 100, 80),
 		PNGLevel:    compressClampInt(s.PNGLevel, 0, 6, 3),
+		PNGLossy:    s.PNGLossy,
 		MaxEdge:     compressClampInt(s.MaxEdge, 0, 16384, 0),
 	}
 }

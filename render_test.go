@@ -165,6 +165,9 @@ func TestRenderSnapshots(t *testing.T) {
 		{ID: 3, SourcePath: "/tmp/broken.webp", Format: imageFormatWebP, OriginalSize: 9000, Status: tinyError, Err: "读取图片失败"},
 	}
 	compressor.nextID = 3
+	// 切到云端并配一把 Key，让标题栏的剩余额度也进快照。
+	compressor.app.settings.ImageCompress.Engine = "tinypng"
+	compressor.app.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "0123456789abcdef0123456789abcdef", Usage: 42}}
 	renderImageCompress("image_compress_items.png", compressor)
 	settings := &imageCompressSession{app: newTestApp(), settingsOpen: true}
 	settings.syncSettingDrafts()

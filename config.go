@@ -117,6 +117,15 @@ func migrateConfig(cfg *Config) {
 			cfg.Settings.ImageCompress.Command = "tiny"
 		}
 	}
+	// v15 给 PNG 加有损量化开关。老配置一律默认开启：之前只有无损编码，颜色数超过 256 的
+	// 切图（渐变、阴影、抗锯齿边缘）几乎压不动，用户侧表现就是一整批「减少 0%」。
+	if cfg.SchemaVersion < 15 {
+		cfg.Settings.ImageCompress.PNGLossy = true
+	}
+	// v16 给云端批量加并发张数，零值（老配置）补成默认的 3。
+	if cfg.SchemaVersion < 16 && cfg.Settings.ImageCompress.CloudConcurrency <= 0 {
+		cfg.Settings.ImageCompress.CloudConcurrency = defaultCloudConcurrency
+	}
 	cfg.SchemaVersion = configSchemaVersion
 	cfg.Settings.SchemaVersion = configSchemaVersion
 
