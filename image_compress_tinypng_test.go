@@ -127,6 +127,125 @@ func TestTinyPNGErrorsDoNotLeakFullKey(t *testing.T) {
 	}
 }
 
+func TestTinyPNGProbeImage(t *testing.T) {
+	if len(tinyPNGProbePNG) != 70 {
+		t.Fatalf("探针图片应为 70 字节，实际 %d", len(tinyPNGProbePNG))
+	}
+	if got := http.DetectContentType(tinyPNGProbePNG); got != "image/png" {
+		t.Fatalf("探针图片类型不对：%s", got)
+	}
+}
+
+func TestTinyPNGProbeUsageReadsHeaderWithoutDownload(t *testing.T) {
+	var mu sync.Mutex
+	var total int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		total++
+		mu.Unlock()
+		if r.Method != http.MethodPost || r.URL.Path != "/shrink" {
+			t.Errorf("探测只应发一次 POST /shrink，实际 %s %s", r.Method, r.URL.Path)
+		}
+		if user, key, ok := r.BasicAuth(); !ok || user != "api" || key != "probe-key" {
+			t.Errorf("探测的认证头不对：%s/%s", user, key)
+		}
+		if got := r.Header.Get("Content-Type"); got != "image/png" {
+			t.Errorf("探测应声明 image/png，实际 %s", got)
+		}
+		if r.ContentLength != int64(len(tinyPNGProbePNG)) {
+			t.Errorf("探测上传体积不对：%d", r.ContentLength)
+		}
+		w.Header().Set("Compression-Count", "37")
+		// 故意给一个会失败的 output 地址：真的去下载就会报错，从而暴露多发的请求。
+		_ = json.NewEncoder(w).Encode(map[string]any{"output": map[string]any{"url": "http://127.0.0.1:1/should-not-fetch"}})
+	}))
+	defer server.Close()
+	oldEndpoint := tinyPNGEndpoint
+	tinyPNGEndpoint = server.URL + "/shrink"
+	defer func() { tinyPNGEndpoint = oldEndpoint }()
+
+	engine := newTinyPNGCompressor(server.Client(), []TinyPNGKey{{Key: "probe-key"}})
+	usage, key, err := engine.probeUsage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage != 37 || key != "probe-key" {
+		t.Fatalf("探测结果不对：usage=%d key=%s", usage, key)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if total != 1 {
+		t.Fatalf("探测只能发一次请求，实际 %d 次", total)
+	}
+}
+
+func TestTinyPNGProbeUsageRotatesKeysOn401(t *testing.T) {
+	var mu sync.Mutex
+	var users []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, key, _ := r.BasicAuth()
+		mu.Lock()
+		users = append(users, key)
+		mu.Unlock()
+		if key == "bad-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Compression-Count", "42")
+	}))
+	defer server.Close()
+	oldEndpoint := tinyPNGEndpoint
+	tinyPNGEndpoint = server.URL
+	defer func() { tinyPNGEndpoint = oldEndpoint }()
+
+	engine := newTinyPNGCompressor(server.Client(), []TinyPNGKey{{Key: "bad-key"}, {Key: "good-key"}})
+	usage, key, err := engine.probeUsage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage != 42 || key != "good-key" {
+		t.Fatalf("失效 Key 应轮换到下一把：usage=%d key=%s", usage, key)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(users, ",") != "bad-key,good-key" {
+		t.Fatalf("请求认证顺序异常：%v", users)
+	}
+}
+
+func TestTinyPNGProbeUsageRejectsMissingCount(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	oldEndpoint := tinyPNGEndpoint
+	tinyPNGEndpoint = server.URL
+	defer func() { tinyPNGEndpoint = oldEndpoint }()
+
+	engine := newTinyPNGCompressor(server.Client(), []TinyPNGKey{{Key: "probe-key"}})
+	// 缺头必须报错：当成 0 会把跨月后的用量清零。
+	if _, _, err := engine.probeUsage(context.Background()); err == nil {
+		t.Fatal("缺少 Compression-Count 时应返回错误")
+	}
+}
+
+func TestTinyPNGProbeUsageRespectsCancel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	oldEndpoint := tinyPNGEndpoint
+	tinyPNGEndpoint = server.URL
+	defer func() { tinyPNGEndpoint = oldEndpoint }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	engine := newTinyPNGCompressor(server.Client(), []TinyPNGKey{{Key: "probe-key"}})
+	if _, _, err := engine.probeUsage(ctx); err == nil {
+		t.Fatal("取消后应返回错误")
+	}
+}
+
 func TestTinyPNGRequiresKey(t *testing.T) {
 	engine := newTinyPNGCompressor(nil, nil)
 	_, err := engine.Compress(context.Background(), []byte("input"), imageFormatJPEG, imageCompressOptions{})

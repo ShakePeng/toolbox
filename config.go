@@ -126,6 +126,11 @@ func migrateConfig(cfg *Config) {
 	if cfg.SchemaVersion < 16 && cfg.Settings.ImageCompress.CloudConcurrency <= 0 {
 		cfg.Settings.ImageCompress.CloudConcurrency = defaultCloudConcurrency
 	}
+	// v17 给云端额度加自动刷新间隔，零值（老配置）补成默认 6 小时。
+	// v17 之后 0 是用户主动关闭，只有这里能补默认值。
+	if cfg.SchemaVersion < 17 && cfg.Settings.ImageCompress.QuotaRefreshHours == 0 {
+		cfg.Settings.ImageCompress.QuotaRefreshHours = defaultQuotaRefreshHours
+	}
 	cfg.SchemaVersion = configSchemaVersion
 	cfg.Settings.SchemaVersion = configSchemaVersion
 

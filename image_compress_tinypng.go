@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,23 +20,44 @@ const tinyPNGMaxResponseSize = 128 << 20 // 防止异常响应把内存撑爆。
 // 付费账号的剩余量会显示得偏保守。
 const tinyPNGFreeQuota = 500
 
-// bumpTinyPNGUsage 记一次成功压缩。用量必须按本地成功次数累加：并发压缩时服务端的
-// Compression-Count 是乱序返回的，直接覆盖会少记（14 张只涨了 3 次）。服务端数字
-// 更大说明这把 Key 在别处也用过，才对齐到服务端；跨月（UsageMonth 变了）从 0 重算。
+// bumpTinyPNGUsage 用服务端回传的 Compression-Count 对账。实测（2026-12）三条计费规则：
+// 压不动的图不计费、同一张图 8 小时内重复上传不再计费、真正的压缩当月只加一次，
+// 所以「压了 14 张只涨 3 次」是服务端的真实结果，本地按成功张数累加反而会多记。
+// 计数在同一月内单调递增，只做「不后退」的最大值合并，避免并发下乱序返回的旧值覆盖新值。
 func bumpTinyPNGUsage(key *TinyPNGKey, serverUsage int, now time.Time) {
 	month := now.Format("2006-01")
-	switch {
-	case key.UsageMonth == "":
-		// 老配置没记月份：当作当月，保留已经攒下的用量。
-		key.UsageMonth = month
-	case key.UsageMonth != month:
+	if key.UsageMonth != month {
+		// 跨月服务端计数会归零，本地跟着从头算，否则上个月的数字会一直压着。
 		key.Usage, key.UsageMonth = 0, month
 	}
-	key.Usage++
 	if serverUsage > key.Usage {
 		key.Usage = serverUsage
 	}
 }
+
+// setTinyPNGUsage 用于主动探测：探测拿到的是服务端当下的完整计数，可以直接覆盖本地值。
+// 和压缩响应的区别在于探测没有并发乱序问题，反而必须能纠正历史上多记的数字
+// （2.0.2 的本地累加把不计费的图也算进去了，取最大值永远修不回来）。
+func setTinyPNGUsage(key *TinyPNGKey, serverUsage int, now time.Time) {
+	month := now.Format("2006-01")
+	if key.UsageMonth != month {
+		key.Usage, key.UsageMonth = 0, month
+	}
+	key.Usage = serverUsage
+}
+
+// tinyPNGProbePNGBase64 是 70 字节的 1×1 透明 PNG。TinyPNG 对它压不动（实测 2026-12：
+// 上传后体积不变、Compression-Count 不动），但响应头仍会带当月计数，用来零成本刷额度。
+// 内嵌成常量而不是加资源文件，省得为 70 字节多一个 embed。
+const tinyPNGProbePNGBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+var tinyPNGProbePNG = func() []byte {
+	data, err := base64.StdEncoding.DecodeString(tinyPNGProbePNGBase64)
+	if err != nil {
+		panic("tinyPNG 探针图片 base64 损坏：" + err.Error())
+	}
+	return data
+}()
 
 // tinyPNGEndpoint 是包级变量，测试用 httptest 替换，不访问真实服务。
 var tinyPNGEndpoint = "https://api.tinify.com/shrink"
@@ -154,6 +176,73 @@ func (t *tinyPNGCompressor) compressWithKey(ctx context.Context, input []byte, f
 		return imageCompressResult{}, false, err
 	}
 	return imageCompressResult{Data: data, Width: width, Height: height, Usage: usage, KeyIndex: -1}, false, nil
+}
+
+// probeUsage 用一张压不动的 1×1 PNG 探一次当月用量，返回服务端计数和本次实际使用的 Key。
+// 调用方要按返回的 Key 找配置里的那一项：探测期间用户可能已经把 Key 换掉了。
+// 只发一次 POST /shrink，读响应头就结束，不解析 output、不下载压缩结果。
+func (t *tinyPNGCompressor) probeUsage(ctx context.Context) (int, string, error) {
+	if len(t.keys) == 0 {
+		return 0, "", fmt.Errorf("请先在压缩设置中添加 TinyPNG API Key")
+	}
+	var failures []string
+	for _, item := range t.keys {
+		key := strings.TrimSpace(item.Key)
+		if key == "" {
+			continue
+		}
+		usage, retry, err := t.probeUsageWithKey(ctx, key)
+		if err == nil {
+			return usage, key, nil
+		}
+		if ctx.Err() != nil {
+			return 0, "", ctx.Err()
+		}
+		if !retry {
+			return 0, "", err
+		}
+		failures = append(failures, fmt.Sprintf("%s：%v", maskTinyPNGKey(key), err))
+	}
+	if len(failures) > 0 {
+		return 0, "", fmt.Errorf("TinyPNG 额度刷新失败（%s）", strings.Join(failures, "；"))
+	}
+	return 0, "", fmt.Errorf("请先填写有效的 TinyPNG API Key")
+}
+
+// probeUsageWithKey 的 retry 语义与 compressWithKey 一致：只有失效 Key（401）和
+// 限流（429）才换下一把，网络错误直接返回，避免同一个请求反复上传。
+func (t *tinyPNGCompressor) probeUsageWithKey(ctx context.Context, key string) (int, bool, error) {
+	// 探针体积小，限个超时，别让额度刷新卡住窗口。
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tinyPNGEndpoint, bytes.NewReader(tinyPNGProbePNG))
+	if err != nil {
+		return 0, false, err
+	}
+	req.SetBasicAuth("api", key)
+	req.Header.Set("Content-Type", "image/png")
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return 0, false, fmt.Errorf("刷新额度失败：%w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 32<<10))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusTooManyRequests {
+		return 0, true, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, false, fmt.Errorf("TinyPNG：%s", resp.Status)
+	}
+	// 头缺失或非法必须报错：当成 0 会把跨月后的用量清零。
+	raw := strings.TrimSpace(resp.Header.Get("Compression-Count"))
+	if raw == "" {
+		return 0, false, fmt.Errorf("TinyPNG 未返回 Compression-Count")
+	}
+	usage, err := strconv.Atoi(raw)
+	if err != nil || usage < 0 {
+		return 0, false, fmt.Errorf("TinyPNG 返回的 Compression-Count 非法：%q", raw)
+	}
+	return usage, false, nil
 }
 
 func (t *tinyPNGCompressor) resize(ctx context.Context, url, key string, width, height int) (tinyPNGReply, error) {

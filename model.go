@@ -10,13 +10,19 @@ import (
 
 // configSchemaVersion 是落盘配置的版本。迁移必须按版本逐级判断，
 // 不能只看“小于当前版本”，否则升级到 v3 会把 v2 用户的搜索源选择覆盖掉。
-const configSchemaVersion = 16
+const configSchemaVersion = 17
 
 // 云端批量同时压缩的张数：默认 3 张，实测 3 → 5 收益有限，再高容易撞 TinyPNG 限流。
 const (
 	defaultCloudConcurrency = 3
 	minCloudConcurrency     = 1
 	maxCloudConcurrency     = 6
+)
+
+// 云端额度刷新间隔（小时）：只在打开压缩窗口时检查，0 表示不自动刷新。
+const (
+	defaultQuotaRefreshHours = 6
+	maxQuotaRefreshHours     = 720 // 30 天，足够填「一个月刷一次」又不会溢出
 )
 
 // HotkeySettings 是各插件绑定的全局快捷键（accelerator 字符串）。
@@ -75,8 +81,9 @@ type LauncherSearchEngine struct {
 // 目前明文保存在本地配置中，任何日志和错误提示都只能使用脱敏后的内容。
 type TinyPNGKey struct {
 	Key string `json:"key"`
-	// Usage 是当月已用次数：本地按每次成功压缩 +1 累加，再用服务端回传的数对账。
-	// 服务端的 Compression-Count 在并发压缩时会乱序返回，只靠它会少记（14 张只涨了 3）。
+	// Usage 是当月已用次数，取服务端 Compression-Count 的最大值：
+	// 压不动的图和 8 小时内重复上传的图服务端都不计费，本地按张数累加会多记；
+	// 并发时计数会乱序返回，所以只认更大的那个，不能用最后一条覆盖。
 	Usage int `json:"usage"`
 	// UsageMonth 是 Usage 对应的月份（yyyy-mm）。跨月要清零，否则用量会一直累加下去；
 	// 老配置没有这个字段，第一次更新时按当月处理，保留已有的 Usage。
@@ -102,6 +109,12 @@ type ImageCompressSettings struct {
 	PNGLossy bool `json:"pngLossy"`
 	// CloudConcurrency 是云端批量同时压缩的张数；零值（老配置）按默认值处理。
 	CloudConcurrency int `json:"cloudConcurrency"`
+	// QuotaRefreshHours 是云端额度的自动刷新间隔（小时）：只在打开压缩窗口时检查一次，
+	// 距上次刷新超过这个间隔才重新取；0 表示不自动刷新（这里 0 是合法值，不能当默认值）。
+	QuotaRefreshHours int `json:"quotaRefreshHours"`
+	// QuotaRefreshedAt 是上一次成功刷新额度的 Unix 秒。要落盘，重启后仍然遵守间隔；
+	// 失败不写，否则一次网络故障会把间隔白挡几个小时。
+	QuotaRefreshedAt int64 `json:"quotaRefreshedAt"`
 	// LegacyPNGOptimize 是旧版「PNG 使用最佳无损压缩」勾选框，只在 v12→v13 迁移时读取，
 	// 迁移后置空，新配置里不再写这个字段。
 	LegacyPNGOptimize *bool `json:"pngOptimize,omitempty"`
@@ -110,7 +123,7 @@ type ImageCompressSettings struct {
 func defaultImageCompressSettings() ImageCompressSettings {
 	return ImageCompressSettings{
 		Engine: "local", Enabled: true, Command: "tiny", JPEGQuality: 80, WebPQuality: 80, PNGLevel: 3, PNGLossy: true,
-		CloudConcurrency: defaultCloudConcurrency,
+		CloudConcurrency: defaultCloudConcurrency, QuotaRefreshHours: defaultQuotaRefreshHours,
 	}
 }
 

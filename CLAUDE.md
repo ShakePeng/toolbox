@@ -68,7 +68,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 6. `ready()` 里加载配置、创建主窗口（`StateKey: "main"` 记住位置尺寸）、托盘、全局快捷键，并在开机自启时把 `LaunchAtLogin` 与 `mygo.App.OpenAtLogin()` 对账落盘。
 7. 主窗口只在「非登录拉起 + 未完成引导」时显示：`showMain := shouldShowMainOnLaunch(openedAtLogin, a.settings)`，`Hidden` 必须在 `NewWindow` 就写对——`NewWindow` 在 `Hidden:false` 时会自己 `settleShow`，只跳过末尾的 `Show()` 挡不住。隐藏主窗口时同时 `Dock.Hide()`。`hideMain()` 会顺手把 `HasCompletedOnboarding` 置 true，避免关窗后下次又弹。
 
-托盘：左键打开功能中心（`showMain`），右键弹菜单（打开启动器、功能中心、划词翻译、区域截图、检查更新、退出）；Linux 的 AppIndicator 只支持菜单，因此只 `SetMenu`。托盘菜单项的快捷键由 `refreshTrayShortcuts` 在每次弹出前同步。二实例走 `showLauncher()`（幂等显示，不能 toggle 掉已开的浮窗）。
+托盘：左键打开功能中心（`showMain`），右键弹菜单（打开启动器、功能中心、划词翻译、区域截图、图片压缩、检查更新、退出）；Linux 的 AppIndicator 只支持菜单，因此只 `SetMenu`。托盘菜单项的快捷键由 `refreshTrayShortcuts` 在每次弹出前同步。二实例走 `showLauncher()`（幂等显示，不能 toggle 掉已开的浮窗）。
 
 ### 窗口模型
 
@@ -109,7 +109,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 - 配置路径是 `mygo.App.Path(PathUserData)/config.json`，模型在 `model.go`（camelCase，对齐原 Tauri 项目的配置结构），读写与迁移在 `config.go`。
 - `loadConfig`：文件不存在时写默认配置；解析失败回退默认值并记录 `loadErr`，不阻塞启动。
-- `migrateConfig` 负责：补 `schemaVersion`、补默认快捷键、非 macOS 去掉旧版误录的 `Cmd`、补 `TargetLang`、补 OpenAI 默认 Base URL、重算 `Configured`。迁移必须逐级判断：v1→v2 给启动器搜索源补 `true`，v2→v3 给 VSCode 命令补 `code`，v3→v4 给 Fork 命令补 `fork`，v4→v5 给 Trae 命令补 `trae`；v5→v6 只新增网页搜索字段、v6→v7 只新增 AI 供应商字段，零值即可；v8→v9 把旧 OpenAI 翻译配置迁成 AI 供应商，v9→v10 把启动器变主入口（补 `Hotkeys.Launcher`、打开截图/翻译、老用户标记已完成引导），v10→v11 新增图片压缩默认值（本地引擎、JPEG/WebP 质量 80、PNG 优化、最长边 0），v11→v12 只给图片压缩补独立开关并默认打开、保留已有参数，v12→v13 把 PNG 的 `pngOptimize` 勾选框换成 0–6 的 `pngLevel`（勾选过映射 6、未勾选映射 0，旧字段读进 `LegacyPNGOptimize` 后清空），v13→v14 补图片压缩触发词 `tiny`，v14→v15 把 `pngLossy` 补成开启（老配置只做过无损压缩，切图基本压不动），v15→v16 给 `cloudConcurrency`（云端并发张数）补默认值 3，这些判断都必须在统一改写 schemaVersion 之前。不能统一用 `< configSchemaVersion`，否则 v2 用户显式关闭的搜索源会被覆盖。`LauncherEnabled` 字段已删除，启动器不可关闭。`persist()` 必须写 `configSchemaVersion`。
+- `migrateConfig` 负责：补 `schemaVersion`、补默认快捷键、非 macOS 去掉旧版误录的 `Cmd`、补 `TargetLang`、补 OpenAI 默认 Base URL、重算 `Configured`。迁移必须逐级判断：v1→v2 给启动器搜索源补 `true`，v2→v3 给 VSCode 命令补 `code`，v3→v4 给 Fork 命令补 `fork`，v4→v5 给 Trae 命令补 `trae`；v5→v6 只新增网页搜索字段、v6→v7 只新增 AI 供应商字段，零值即可；v8→v9 把旧 OpenAI 翻译配置迁成 AI 供应商，v9→v10 把启动器变主入口（补 `Hotkeys.Launcher`、打开截图/翻译、老用户标记已完成引导），v10→v11 新增图片压缩默认值（本地引擎、JPEG/WebP 质量 80、PNG 优化、最长边 0），v11→v12 只给图片压缩补独立开关并默认打开、保留已有参数，v12→v13 把 PNG 的 `pngOptimize` 勾选框换成 0–6 的 `pngLevel`（勾选过映射 6、未勾选映射 0，旧字段读进 `LegacyPNGOptimize` 后清空），v13→v14 补图片压缩触发词 `tiny`，v14→v15 把 `pngLossy` 补成开启（老配置只做过无损压缩，切图基本压不动），v15→v16 给 `cloudConcurrency`（云端并发张数）补默认值 3，v16→v17 给 `quotaRefreshHours`（额度刷新间隔）补默认值 6（v17 之后该字段的 0 是用户主动关闭，只有迁移能补默认），这些判断都必须在统一改写 schemaVersion 之前。不能统一用 `< configSchemaVersion`，否则 v2 用户显式关闭的搜索源会被覆盖。`LauncherEnabled` 字段已删除，启动器不可关闭。`persist()` 必须写 `configSchemaVersion`。
 - 写入是原子的：先写 `.tmp` 再 `rename`，权限 `0600`。
 - **设置弹窗没有保存按钮**，快捷键、目标语言、开关等改动立刻 `persist()`；测试 `TestManualSaveButtonsRemoved` 会守住这个约定。
 - **翻译凭据和 AI 供应商的 API Key 目前明文存在 config.json**（原版用系统钥匙串），代码注释已标为后续迁移项。新增字段时不要假设已有加密。
@@ -161,7 +161,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 ### 快速启动（`launcher*.go`）
 
 - 启动器是主入口，不可关闭；快捷键默认 `Option+Space`（macOS）/ `Ctrl+Alt+Space`（Windows），`ensureHotkey` 对空值跳过注册，注册失败只 toast，功能中心用状态徽标提示。
-- 复用一个置顶浮窗（宽 640，高度 67–540 自适应）：空查询只显示搜索框，有结果时按行数增高，最多 8 行；`desiredHeight` 与 `view` 必须同步改，否则结果行会被裁掉。`show` 重置查询、聚焦无边框的 `TextInputBase`；`OnTextKey` 处理 `↑/↓/Enter/Esc`。`ui.TextKey` 只在回调期间有效，**不能保存**。焦点离开输入框后，根视图用 `c.Shortcut(0, ui.KeyEscape)` 兜底关闭。
+- 复用一个置顶浮窗（宽 640，高度 67–540 自适应）：空查询只显示搜索框，有结果时按行数增高，最多 8 行；`desiredHeight` 与 `view` 必须同步改，否则结果行会被裁掉。高度调整走 `fitHeight` 的「立即 / 合并」两路（`planHeight` 决策）：窗口不可见、首次应用、空查询↔展开结果区切换立即生效，输入过程中行数变化合并到停顿 120ms 之后，且 `SetBounds` 只能在 `win.Update` 里执行——在帧构建路径里同步改尺寸会让本帧画出的旧高度位图被 CA 拉伸一帧，看起来就是整窗闪一下。`show` 重置查询、聚焦无边框的 `TextInputBase`；`OnTextKey` 处理 `↑/↓/Enter/Esc`。`ui.TextKey` 只在回调期间有效，**不能保存**。焦点离开输入框后，根视图用 `c.Shortcut(0, ui.KeyEscape)` 兜底关闭。
 - 失焦自动隐藏；刚 `Show` 的 150ms 内忽略失焦；因失焦隐藏后的 250ms 内吞掉一次 toggle，避免快捷键先触发失焦、回调又把窗口弹回来。
 - Windows 11 会给 `Panel` 圆角窗口描一圈 DWM 边框；UI 若再画 `Border` 就会看到两条平行边框。`hideNativeWindowBorder`（`launcher_border_windows.go`）用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` 去掉原生描边，创建窗口和 `Show` 后各调用一次。翻译浮窗使用同一处理。
 - 应用列表由 `Shell.InstalledApps()` 在后台 goroutine 枚举；文件索引在首次唤起时后台构建。两者都通过 `win.Update` 回主线程，并用 `gen` 丢弃重建前的旧结果。
@@ -197,9 +197,11 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - PNG 多一条索引色路径（`pngPalettedImage`）：颜色数 ≤256 时按原始 `At()` 颜色值建调色板编成 8 位索引色，与真彩色那份取更小者，像素完全一致——界面切图和图标这类平色图靠它才能压动，光靠标准库重新编码往往比原图还大。
 - 颜色数超过 256 时走有损量化（`image_compress_quantize.go` 的 `pngQuantizedImage`，受 `PNGLossy` 控制，默认开）：直方图按**预乘 RGBA** 打包统计（透明像素自然汇聚成一档，否则量化后透明区会变成不透明黑），再按「最宽通道范围 × 像素数」做中位切分到 256 档，调色板取各档加权平均，像素按唯一色缓存就近匹配。这条路径对应 quick-upload-image 里 libimagequant 的角色（Go 没有 CGo-free 的 imagequant，`github.com/xyproto/palgen`、`github.com/soniakeys/quant/median` 都会在 `color.RGBAModel` 换算里把 alpha 抹平，实测毁掉透明背景）。索引色那份固定用 `png.BestCompression` 编码：数据只有 1 字节/像素，最高级别实测只要几毫秒，沿用低级别会白亏约 15% 体积。
 - 选定级别没压小时，PNG 会再试一次最高级别（仅 `PNGLevel < 5`），因为用户的预期是「变小」而不是「按我选的级别变小」。真压不动时保留原字节，卡片文案是「已是最小，未再压缩」，不要再显示「减少 0%」。
-- TinyPNG 上传 `POST https://api.tinify.com/shrink` 后下载 output URL；401/429 轮换 Key，记录 Compression-Count；当月用量由 `bumpTinyPNGUsage` 按「本地每张 +1、服务端数字更大时对齐、`UsageMonth` 跨月清零」记账，不能直接用最后返回的 Compression-Count 覆盖——并发压缩时它乱序返回，会严重少记。最长边通过 TinyPNG resize transform 实现。`tinyPNGEndpoint` 是包级变量，测试用 `httptest`，不在测试里请求真实服务。
+- TinyPNG 上传 `POST https://api.tinify.com/shrink` 后下载 output URL；401/429 轮换 Key，记录 Compression-Count；当月用量以响应头 `Compression-Count` 为准（TinyPNG 对压不动的图、8 小时内重复上传的同一张图都不计费，所以「压 14 张只涨 3 次」是正常的），由 `bumpTinyPNGUsage` 做「不后退取最大 + `UsageMonth` 跨月清零」——并发压缩时这个头会乱序返回，直接覆盖会被旧值拉回去。最长边通过 TinyPNG resize transform 实现。`tinyPNGEndpoint` 是包级变量，测试用 `httptest`，不在测试里请求真实服务。
+- 额度刷新（`probeUsage`）：TinyPNG 没有查额度的接口，只能上传一张内嵌的 70 字节 1×1 PNG（`tinyPNGProbePNGBase64`，不新增资源文件）再读响应头 `Compression-Count`。实测服务端对它压不动、不计费，所以这是零成本探测；只读响应头，绝不解析 `output.url`，更不下载压缩结果。头缺失或非法必须报错，**不能当 0 处理**，否则跨月时会把用量清零。
+- 刷新时机不做定时器：`refreshQuotaIfDue()` 只挂在窗口 `OnShow`（MyGo 只在不可见→可见时触发）、切到云端引擎、保存新 Key 这三个「窗口打开」语义的入口，由 `quotaRefreshDue()` 判断距 `QuotaRefreshedAt` 是否超过 `QuotaRefreshHours`（默认 6，0 关闭）。`QuotaRefreshedAt` 要落盘，重启后仍然遵守间隔；探测成功才写，失败只提示一次不重试，否则一次网络故障会把间隔白挡几个小时。结果经 `applyProbedUsage` 按「本次实际使用的 Key」字符串匹配后写入，对不上就丢弃（探测期间用户可能换了 Key）；换 Key 时把 `QuotaRefreshedAt` 清零。没有窗口的会话（测试构造的）一律不探测，测试不可能联网。
 - 「下载」在原图旁生成 `-tiny` 文件并重名追加序号；「覆盖原图」必须确认，校验结果可解码且格式一致后，以同目录临时文件 + 备份回滚替换，保留权限。ZIP 只含勾选且已完成的项，去除目录并处理重名。
-- 设置即时保存；TinyPNG 只维护一把 API Key（界面显示脱敏值、可替换或移除），但配置仍是明文。压缩设置是一张卡片 + 弹框：本地模式是 0–6 的 PNG 优化级别、JPEG/WebP 质量和最长边像素四格，外加「PNG 有损量化（256 色）」勾选框（默认开），云端模式显示这一把 Key 和「同时压缩张数（1–6）」（默认 3，最长边等本地参数不展示）。标题栏的引擎切换是「TinyPNG 云」在前、「本地压缩」在后，云端模式且配了 Key 时左边显示 `本月剩余 N 次`（本地模式不显示）（`tinyPNGQuota` 用免费额度 500 减掉账本里记的当月用量推算，用完了显示「本月额度已用完」）。图片压缩窗口固定 1000×760，使用浅色卡片工作台：没有独立拖放面板，整块「压缩队列」面板本身就是拖放区（`panel.DroppedFiles()` / `panel.FileDragOver()`，拖入时描边高亮），标题栏右侧依次是打包下载选中、清空队列、一键覆盖、选择图片、开始压缩；队列里是一行两列的压缩卡片（卡片内缩略图、文案和图标按钮同排，按钮文字只放在 Tooltip 里；缩略图在 `loadThumbnails` 里后台缩放成 96 像素位图，不能直接把原图交给 `ui.DecodeBitmap`）；文件对话框/确认/保存走 MyGo 原生 Dialog。
+- 设置即时保存；TinyPNG 只维护一把 API Key（界面显示脱敏值、可替换或移除），但配置仍是明文。压缩设置是一张卡片 + 弹框：本地模式是 0–6 的 PNG 优化级别、JPEG/WebP 质量和最长边像素四格，外加「PNG 有损量化（256 色）」勾选框（默认开），云端模式显示这一把 Key、「同时压缩张数（1–6）」（默认 3）和「额度刷新间隔（小时，0 关闭）」（默认 6，最长边等本地参数不展示）。标题栏的引擎切换是「TinyPNG 云」在前、「本地压缩」在后，云端模式且配了 Key 时左边显示 `本月剩余 N 次`（本地模式不显示）（`tinyPNGQuota` 用免费额度 500 减掉账本里记的当月用量推算，用完了显示「本月额度已用完」）。图片压缩窗口固定 1000×760，使用浅色卡片工作台：没有独立拖放面板，整块「压缩队列」面板本身就是拖放区（`panel.DroppedFiles()` / `panel.FileDragOver()`，拖入时描边高亮），标题栏右侧依次是打包下载选中、清空队列、一键覆盖、选择图片、开始压缩；队列里是一行两列的压缩卡片（卡片内缩略图、文案和图标按钮同排，按钮文字只放在 Tooltip 里；缩略图在 `loadThumbnails` 里后台缩放成 96 像素位图，不能直接把原图交给 `ui.DecodeBitmap`）；文件对话框/确认/保存走 MyGo 原生 Dialog。
 
 ### 快捷键
 
@@ -226,7 +228,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - `vscode_test.go` / `trae_test.go` 覆盖未知命令探测、shim 不覆盖已有文件、Windows 安装路径、缺失项目目录和项目模式；不会真的启动编辑器。
 - `websearch_test.go` 覆盖 URL 编码、触发词解析与补全、冲突校验、预设增删和占位符校验；打开浏览器通过注入函数断言，不会真的启动浏览器。
 - `ai_suppliers_test.go` 覆盖模型列表解析、保存校验、编辑/删除和页面渲染；保存测试把 `configPath` 指到临时目录，不写用户配置。
-- `image_compress*_test.go` 覆盖三种格式的真实编解码/缩放、无损索引色、有损量化（调色板不超过 256 色且透明区保持透明）、TinyPNG 轮换与缩放转换（httptest）、另存重名、覆盖校验与回滚、ZIP 安全命名和窗口渲染；`tinyRename` 注入覆盖失败，不真实请求云端。
+- `image_compress*_test.go` 覆盖三种格式的真实编解码/缩放、无损索引色、有损量化（调色板不超过 256 色且透明区保持透明）、TinyPNG 轮换与缩放转换（httptest）、另存重名、覆盖校验与回滚、ZIP 安全命名和窗口渲染；`tinyRename` 注入覆盖失败，不真实请求云端。额度探测用 `httptest` 断言只发一次 POST、不下载 output（output 故意写成不可达地址）、缺 `Compression-Count` 报错；刷新时机测 `quotaRefreshDue()` 这个纯判断（间隔 0 / 本地模式 / 无 Key / 未到期 / 已过期），不驱动真实网络。
 - Windows 专属代码在单独的 `windows-latest` job 运行，macOS 的测试覆盖不到。
 - 改动共享状态时加 `-race`；改 UI 行为时优先补 Tester 测试。
 

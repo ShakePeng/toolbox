@@ -25,6 +25,13 @@ const (
 	launcherListPadding  = 16
 	launcherEmptyHeight  = 92
 	launcherNoticeHeight = 48
+
+	// launcherHeightDelay 是输入停顿后应用窗口高度变化的等待时间。窗口
+	// 尺寸一变，本帧已画好的位图就会被 CA 拉伸一帧；合并掉连续输入的中间
+	// 高度，只在用户停下来时改变尺寸，闪烁就只剩最后一次。
+	launcherHeightDelay = 120 * time.Millisecond
+	// launcherIconFlushDelay 把同一批图标加载完成后的重绘合并成一次。
+	launcherIconFlushDelay = 16 * time.Millisecond
 )
 
 // launcherSession 复用一个置顶浮窗，首次唤起时创建。所有可变字段只在
@@ -80,8 +87,17 @@ type launcherSession struct {
 	// Windows 上是唤起时资源管理器窗口的 HWND（选区挂在窗口上，要按它找回）；
 	// macOS 恒 0，Finder 选区是全局状态。
 	fileManagerWindow uintptr
-	// lastHeight 避免每次按键都对窗口做一次无变化的 SetSize。
-	lastHeight int
+	// appliedHeight 是窗口当前真实高度，只由 applyHeight 写；pendingHeight 是
+	// 合并期内的目标高度。打字时结果行数每个字符都在变，每条都立刻 SetSize
+	// 会让帧里画出的旧高度位图被 CA 拉伸一帧，所以输入过程中的变化要合并。
+	appliedHeight int
+	pendingHeight int
+	heightTimer   *time.Timer
+	// heightDelay 默认 launcherHeightDelay；测试里置 0 让合并立即落地。
+	heightDelay time.Duration
+
+	// iconFlush 把同一批图标加载完成后的重绘合并成一次。
+	iconFlush *time.Timer
 }
 
 func newLauncherSession(a *app) *launcherSession {
@@ -96,6 +112,7 @@ func newLauncherSession(a *app) *launcherSession {
 		openSearch:        openWebSearchURL,
 		icons:             make(map[string]*launcherIcon),
 		iconSem:           make(chan struct{}, launcherIconConcurrency),
+		heightDelay:       launcherHeightDelay,
 	}
 	s.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "启动器",
@@ -183,14 +200,13 @@ func (s *launcherSession) show() {
 }
 
 func (s *launcherSession) position() {
-	pt := mygo.Screen.CursorScreenPoint()
-	disp := mygo.Screen.DisplayNearestPoint(pt)
-	area := disp.WorkArea
-	w, h := launcherWidth, s.desiredHeight()
-	x := area.X + (area.Width-w)/2
-	y := area.Y + min(area.Height/6, 180)
-	x = max(area.X, min(x, area.X+max(0, area.Width-w)))
-	y = max(area.Y, min(y, area.Y+max(0, area.Height-h)))
+	// 高度优先用窗口真实的当前高度：show 里的 fitHeight 已经把隐藏窗定到了
+	// 目标尺寸，用一个还没应用的高度去夹取位置会算错底边。
+	h := s.appliedHeight
+	if h <= 0 {
+		h = s.desiredHeight()
+	}
+	x, y := s.windowOrigin(h)
 	s.win.SetPosition(x, y)
 }
 
@@ -198,6 +214,9 @@ func (s *launcherSession) hide() {
 	if s.win == nil || s.closed {
 		return
 	}
+	// 收起前不要再应用挂起的高度，否则会先闪一下再消失。
+	s.cancelHeightTimer()
+	s.pendingHeight = 0
 	s.win.Hide()
 	s.hiddenAt = time.Now()
 }
@@ -228,6 +247,11 @@ func (s *launcherSession) dispose() {
 	s.files = nil
 	s.projects = nil
 	s.icons = nil
+	s.cancelHeightTimer()
+	if s.iconFlush != nil {
+		s.iconFlush.Stop()
+		s.iconFlush = nil
+	}
 	if s.win != nil {
 		s.win.Hide()
 		s.win.Destroy()
@@ -481,16 +505,97 @@ func (s *launcherSession) desiredHeight() int {
 	return h
 }
 
+// heightAction 是一次高度变化该怎么落地。
+type heightAction int
+
+const (
+	heightSkip heightAction = iota
+	heightApplyImmediate
+	heightApplyDeferred
+)
+
+// planHeight 决定这次高度变化要不要立刻应用。窗口不可见、还没有应用过高度，
+// 以及「只有搜索框 ↔ 展开结果区」的切换都立即生效（后两者是用户预期的事件）；
+// 输入过程中结果行数的抖动一律合并到停顿之后。
+func planHeight(applied, pending, want int, visible bool) heightAction {
+	switch {
+	case want == applied || want == pending:
+		return heightSkip
+	case !visible || applied == 0:
+		return heightApplyImmediate
+	case (applied == launcherHeaderHeight) != (want == launcherHeaderHeight):
+		return heightApplyImmediate
+	default:
+		return heightApplyDeferred
+	}
+}
+
 func (s *launcherSession) fitHeight() {
 	if s.win == nil || s.closed {
 		return
 	}
-	h := s.desiredHeight()
-	if h == s.lastHeight {
+	want := s.desiredHeight()
+	switch planHeight(s.appliedHeight, s.pendingHeight, want, s.win.IsVisible()) {
+	case heightSkip:
+		return
+	case heightApplyImmediate:
+		s.cancelHeightTimer()
+		s.pendingHeight = 0
+		if s.win.IsVisible() {
+			// 可见时必须在 Update 里改尺寸：这样换尺寸和随后的重绘落在同一个
+			// run-loop pass，中间那帧拉伸的旧位图不会被提交到屏幕。
+			win := s.win
+			win.Update(func() { s.applyHeight(want) })
+			return
+		}
+		// 隐藏窗改尺寸不画帧，可以直接定下来，让随后的 position() 用新高度。
+		s.applyHeight(want)
 		return
 	}
-	s.lastHeight = h
-	s.win.SetSize(launcherWidth, h)
+	// heightApplyDeferred：记下目标高度，停顿后再一次性改尺寸。
+	s.pendingHeight = want
+	s.cancelHeightTimer()
+	// 计时器跑在别的 goroutine：这里只捕获窗口指针，会话状态一律回主线程再碰。
+	win := s.win
+	s.heightTimer = time.AfterFunc(s.heightDelay, func() {
+		win.Update(func() {
+			if s.closed || s.win == nil || s.pendingHeight == 0 {
+				return
+			}
+			s.applyHeight(s.pendingHeight)
+		})
+	})
+}
+
+// applyHeight 把窗口调整到指定高度，顶边保持不动，只向下伸长或收缩。
+func (s *launcherSession) applyHeight(h int) {
+	if s.win == nil || s.closed || h <= 0 {
+		return
+	}
+	s.cancelHeightTimer()
+	s.appliedHeight = h
+	s.pendingHeight = 0
+	x, y := s.windowOrigin(h)
+	s.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: launcherWidth, Height: h})
+}
+
+func (s *launcherSession) cancelHeightTimer() {
+	if s.heightTimer != nil {
+		s.heightTimer.Stop()
+		s.heightTimer = nil
+	}
+}
+
+// windowOrigin 按当前屏幕算出浮窗左上角，宽度固定居中，纵向留在上部。
+func (s *launcherSession) windowOrigin(h int) (int, int) {
+	pt := mygo.Screen.CursorScreenPoint()
+	disp := mygo.Screen.DisplayNearestPoint(pt)
+	area := disp.WorkArea
+	x := area.X + (area.Width-launcherWidth)/2
+	y := area.Y + min(area.Height/6, 180)
+	x = max(area.X, min(x, area.X+max(0, area.Width-launcherWidth)))
+	y = max(area.Y, min(y, area.Y+max(0, area.Height-h)))
+	return x, y
 }
 
 // sourcesChanged 在主窗口切换搜索源后同步当前浮窗。

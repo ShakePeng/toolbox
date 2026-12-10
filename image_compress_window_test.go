@@ -135,6 +135,9 @@ func TestImageCompressTinyPNGSettings(t *testing.T) {
 	if tt.HasText("12345678") {
 		t.Fatal("界面不能展示完整 API Key")
 	}
+	if !tt.HasText("额度刷新间隔（小时，0 关闭）") || !tt.HasText("同时压缩张数（1–6）") {
+		t.Fatalf("云端设置应包含并发张数与额度刷新间隔：%q", tt.Texts())
+	}
 }
 
 func TestImageCompressHeaderQuotaAndEngineOrder(t *testing.T) {
@@ -353,24 +356,27 @@ func TestImageCompressLocalBatchStaysSerial(t *testing.T) {
 	}
 }
 
-// staleUsageEngine 模拟并发下服务端一直回传同一个旧用量（Compression-Count 乱序）。
-type staleUsageEngine struct {
-	data  []byte
-	usage int
-	mu    sync.Mutex
-	calls int
+// scriptedUsageEngine 按顺序回传服务端用量，模拟并发下乱序返回的 Compression-Count。
+type scriptedUsageEngine struct {
+	data   []byte
+	usages []int
+	mu     sync.Mutex
+	calls  int
 }
 
-func (e *staleUsageEngine) Compress(context.Context, []byte, string, imageCompressOptions) (imageCompressResult, error) {
+func (e *scriptedUsageEngine) Compress(context.Context, []byte, string, imageCompressOptions) (imageCompressResult, error) {
 	e.mu.Lock()
+	usage := e.usages[len(e.usages)-1]
+	if e.calls < len(e.usages) {
+		usage = e.usages[e.calls]
+	}
 	e.calls++
 	e.mu.Unlock()
-	return imageCompressResult{Data: e.data, Width: 24, Height: 24, KeyIndex: 0, Usage: e.usage}, nil
+	return imageCompressResult{Data: e.data, Width: 24, Height: 24, KeyIndex: 0, Usage: usage}, nil
 }
 
-// 并发压缩时服务端回传的用量会乱序，本地必须按每次成功压缩累加，
-// 否则 14 张压完额度只少 3 次。
-func TestImageCompressCountsUsagePerImage(t *testing.T) {
+// 并发下服务端回传的用量会乱序，落盘的必须是最大值，不能被旧值拉回去。
+func TestImageCompressUsageKeepsHighestCount(t *testing.T) {
 	a := newTestApp()
 	a.configPath = filepath.Join(t.TempDir(), "config.json")
 	a.settings.ImageCompress.Engine = "tinypng"
@@ -379,38 +385,47 @@ func TestImageCompressCountsUsagePerImage(t *testing.T) {
 	}
 	s := newBatchSession(t, a, 4)
 
-	engine := &staleUsageEngine{data: testImageBytes(t, imageFormatPNG, 24, 24), usage: 13}
+	engine := &scriptedUsageEngine{
+		data:   testImageBytes(t, imageFormatPNG, 24, 24),
+		usages: []int{13, 14, 13, 12}, // 后回来的响应带着更早的计数
+	}
 	restore := newCompressEngine
 	newCompressEngine = func(string, []TinyPNGKey) imageCompressEngine { return engine }
 	defer func() { newCompressEngine = restore }()
 
 	runBatch(t, s)
-	if got := a.settings.ImageCompress.TinyPNGKeys[0].Usage; got != 16 {
-		t.Fatalf("4 张压缩应把当月用量从 12 累加到 16，实际 %d", got)
+	if got := a.settings.ImageCompress.TinyPNGKeys[0].Usage; got != 14 {
+		t.Fatalf("用量应保留服务端最大值 14，实际 %d", got)
 	}
 }
 
-// bumpTinyPNGUsage 的对账规则：本地累加、服务端更大时对齐、跨月清零、老配置保留用量。
+// bumpTinyPNGUsage 以服务端计数为准：压不动的图不计费，本地不能自己加；
+// 只做「不后退」合并，跨月清零。
 func TestTinyPNGUsageAccounting(t *testing.T) {
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local)
 	key := TinyPNGKey{Key: "k", Usage: 12, UsageMonth: "2026-12"}
 	bumpTinyPNGUsage(&key, 13, now)
-	bumpTinyPNGUsage(&key, 13, now) // 乱序回来的旧值
-	if key.Usage != 14 {
-		t.Fatalf("两次成功压缩应累加到 14，实际 %d", key.Usage)
+	bumpTinyPNGUsage(&key, 13, now) // 同一计数重复回传（压不动 / 8 小时内重复上传）
+	if key.Usage != 13 {
+		t.Fatalf("用量应等于服务端计数 13，实际 %d", key.Usage)
 	}
-	bumpTinyPNGUsage(&key, 40, now) // 这把 Key 在别处也用过，服务端更高
+	bumpTinyPNGUsage(&key, 12, now) // 乱序回来的旧值不能把计数拉回去
+	if key.Usage != 13 {
+		t.Fatalf("旧值不应覆盖，实际 %d", key.Usage)
+	}
+	bumpTinyPNGUsage(&key, 40, now)
 	if key.Usage != 40 {
-		t.Fatalf("服务端更高时应对齐到服务端，实际 %d", key.Usage)
+		t.Fatalf("服务端更高时应跟到 40，实际 %d", key.Usage)
 	}
 	bumpTinyPNGUsage(&key, 0, time.Date(2027, 1, 2, 9, 0, 0, 0, time.Local))
-	if key.Usage != 1 || key.UsageMonth != "2027-01" {
-		t.Fatalf("跨月应从 0 重新计数，实际 %+v", key)
+	if key.Usage != 0 || key.UsageMonth != "2027-01" {
+		t.Fatalf("跨月应清零，实际 %+v", key)
 	}
-	legacy := TinyPNGKey{Key: "old", Usage: 12}
-	bumpTinyPNGUsage(&legacy, 0, now)
-	if legacy.Usage != 13 || legacy.UsageMonth != "2026-12" {
-		t.Fatalf("老配置应保留原用量再加一，实际 %+v", legacy)
+	// 老配置没有月份，且本地存着偏大的旧值：服务端计数更可信。
+	legacy := TinyPNGKey{Key: "old", Usage: 480}
+	bumpTinyPNGUsage(&legacy, 17, now)
+	if legacy.Usage != 17 || legacy.UsageMonth != "2026-12" {
+		t.Fatalf("老配置应对齐服务端计数，实际 %+v", legacy)
 	}
 }
 
@@ -485,6 +500,99 @@ func TestImageCompressCloudConcurrencyFromSettings(t *testing.T) {
 	}
 }
 
+// 额度刷新只看「间隔是否过了」：间隔 0 关闭、本地模式不刷、没 Key 不刷、刚刷过不刷。
+func TestImageCompressQuotaRefreshDue(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.Local)
+	a := newTestApp()
+	a.settings.ImageCompress.Engine = "tinypng"
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "test-key-12345678"}}
+	s := &imageCompressSession{app: a}
+
+	a.settings.ImageCompress.QuotaRefreshHours = defaultQuotaRefreshHours
+	if !s.quotaRefreshDue(now) {
+		t.Fatal("从未刷新过时应立即刷新")
+	}
+	cfg := &a.settings.ImageCompress
+	cfg.QuotaRefreshedAt = now.Add(-5 * time.Hour).Unix()
+	if s.quotaRefreshDue(now) {
+		t.Fatal("距上次刷新 5 小时，未到 6 小时间隔，不应刷新")
+	}
+	cfg.QuotaRefreshedAt = now.Add(-7 * time.Hour).Unix()
+	if !s.quotaRefreshDue(now) {
+		t.Fatal("距上次刷新 7 小时，超过间隔应刷新")
+	}
+
+	cfg.QuotaRefreshHours = 0
+	if s.quotaRefreshDue(now) {
+		t.Fatal("间隔填 0 表示关闭自动刷新")
+	}
+	cfg.QuotaRefreshHours = defaultQuotaRefreshHours
+	cfg.Engine = "local"
+	if s.quotaRefreshDue(now) {
+		t.Fatal("本地模式不需要刷新云端额度")
+	}
+	cfg.Engine = "tinypng"
+	cfg.TinyPNGKeys = nil
+	if s.quotaRefreshDue(now) {
+		t.Fatal("没有 Key 时不应刷新")
+	}
+}
+
+// 探测结果要写到探测时实际使用的那把 Key 上，并记下刷新时间。
+// 探测是权威值，本地数字偏高时要能被纠正（压缩响应的「取最大」不适用于这里）。
+func TestImageCompressApplyProbedUsage(t *testing.T) {
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	// 31 是 2.0.2 本地累加多记出来的数字，真实只有 18。
+	a.settings.ImageCompress.TinyPNGKeys = []TinyPNGKey{{Key: "current-key", Usage: 31}}
+	s := &imageCompressSession{app: a}
+
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.Local)
+	s.applyProbedUsage("current-key", 18, now)
+	got := a.settings.ImageCompress
+	if got.TinyPNGKeys[0].Usage != 18 {
+		t.Fatalf("探测值应直接覆盖本地多记的数字，实际 %d", got.TinyPNGKeys[0].Usage)
+	}
+	if got.QuotaRefreshedAt != now.Unix() {
+		t.Fatalf("应记下刷新时间，实际 %d", got.QuotaRefreshedAt)
+	}
+
+	// Key 已被换掉：旧账号的计数不能写到新 Key 上。
+	s.applyProbedUsage("old-key", 99, now.Add(time.Hour))
+	if got.TinyPNGKeys[0].Usage != 18 || got.QuotaRefreshedAt != now.Unix() {
+		t.Fatalf("对不上的 Key 应直接丢弃：%+v", got)
+	}
+}
+
+// 刷新间隔允许 0（关闭）和 1–720，其余输入保持原值。
+func TestImageCompressSaveQuotaHours(t *testing.T) {
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	a.settings.ImageCompress.QuotaRefreshHours = defaultQuotaRefreshHours
+	s := &imageCompressSession{app: a}
+
+	s.saveNumberSetting("12", "quotaHours")
+	if got := a.settings.ImageCompress.QuotaRefreshHours; got != 12 {
+		t.Fatalf("应保存 12，实际 %d", got)
+	}
+	s.saveNumberSetting("0", "quotaHours")
+	if got := a.settings.ImageCompress.QuotaRefreshHours; got != 0 {
+		t.Fatalf("0 应表示关闭，实际 %d", got)
+	}
+	for _, text := range []string{"-1", "721", "abc", ""} {
+		s.saveNumberSetting(text, "quotaHours")
+		if got := a.settings.ImageCompress.QuotaRefreshHours; got != 0 {
+			t.Fatalf("非法输入 %q 不应改写配置，实际 %d", text, got)
+		}
+	}
+
+	a.settings.ImageCompress.QuotaRefreshHours = 0
+	s.syncSettingDrafts()
+	if s.quotaRefreshText != "0" {
+		t.Fatalf("关闭状态应回显 0，实际 %q", s.quotaRefreshText)
+	}
+}
+
 // 没有已完成结果时「一键覆盖」只给提示，不进入确认流程。
 func TestImageCompressOverwriteAllWithoutResults(t *testing.T) {
 	a := newTestApp()
@@ -513,8 +621,35 @@ func TestConfigMigrationAddsImageCompressDefaults(t *testing.T) {
 	if got.CloudConcurrency != defaultCloudConcurrency {
 		t.Fatalf("云端并发张数应默认 %d，实际 %d", defaultCloudConcurrency, got.CloudConcurrency)
 	}
-	if cfg.SchemaVersion != 16 {
-		t.Fatalf("版本应升到 16，实际 %d", cfg.SchemaVersion)
+	if got.QuotaRefreshHours != defaultQuotaRefreshHours {
+		t.Fatalf("额度刷新间隔应默认 %d 小时，实际 %d", defaultQuotaRefreshHours, got.QuotaRefreshHours)
+	}
+	if cfg.SchemaVersion != configSchemaVersion {
+		t.Fatalf("版本应升到 %d，实际 %d", configSchemaVersion, cfg.SchemaVersion)
+	}
+}
+
+// v17 给云端额度加自动刷新间隔，老配置的零值补成默认 6 小时。
+func TestConfigMigrationAddsQuotaRefreshHours(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.SchemaVersion = 16
+	cfg.Settings.SchemaVersion = 16
+	cfg.Settings.ImageCompress.QuotaRefreshHours = 0
+	migrateConfig(&cfg)
+	if got := cfg.Settings.ImageCompress.QuotaRefreshHours; got != defaultQuotaRefreshHours {
+		t.Fatalf("v16→v17 应补成 %d 小时，实际 %d", defaultQuotaRefreshHours, got)
+	}
+}
+
+// v17 之后 0 是用户主动关闭自动刷新，迁移不能再把它补回默认值。
+func TestConfigMigrationKeepsQuotaRefreshOff(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.SchemaVersion = 17
+	cfg.Settings.SchemaVersion = 17
+	cfg.Settings.ImageCompress.QuotaRefreshHours = 0
+	migrateConfig(&cfg)
+	if got := cfg.Settings.ImageCompress.QuotaRefreshHours; got != 0 {
+		t.Fatalf("用户关闭后不应被迁移改回默认值，实际 %d", got)
 	}
 }
 

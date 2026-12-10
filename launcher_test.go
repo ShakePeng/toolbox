@@ -135,6 +135,34 @@ func TestLauncherEmptyQueryOnlyShowsSearch(t *testing.T) {
 	}
 }
 
+func TestLauncherPlanHeight(t *testing.T) {
+	expanded := launcherHeaderHeight + launcherFooterHeight + launcherListPadding + launcherRowHeight
+	taller := expanded + launcherRowHeight
+	cases := []struct {
+		name                   string
+		applied, pending, want int
+		visible                bool
+		wantAction             heightAction
+	}{
+		{"还没应用过高度时立即生效", 0, 0, expanded, true, heightApplyImmediate},
+		{"窗口隐藏时立即生效", expanded, 0, taller, false, heightApplyImmediate},
+		{"出现结果区立即生效", launcherHeaderHeight, 0, expanded, true, heightApplyImmediate},
+		{"收起结果区立即生效", expanded, 0, launcherHeaderHeight, true, heightApplyImmediate},
+		{"结果变多时合并", expanded, 0, taller, true, heightApplyDeferred},
+		{"结果变少时合并", taller, 0, expanded, true, heightApplyDeferred},
+		{"高度已经一致时跳过", expanded, 0, expanded, true, heightSkip},
+		{"已有挂起目标时跳过", expanded, taller, taller, true, heightSkip},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := planHeight(tc.applied, tc.pending, tc.want, tc.visible); got != tc.wantAction {
+				t.Errorf("planHeight(%d, %d, %d, visible=%v) = %v，期望 %v",
+					tc.applied, tc.pending, tc.want, tc.visible, got, tc.wantAction)
+			}
+		})
+	}
+}
+
 func TestLauncherDesiredHeight(t *testing.T) {
 	s, _, _ := newTestLauncherSession()
 	if got, want := s.desiredHeight(), launcherHeaderHeight; got != want {

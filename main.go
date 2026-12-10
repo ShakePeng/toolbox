@@ -182,6 +182,9 @@ func (a *app) setUpTray() {
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.startTranslation() }},
 		{ID: "tray-capture", Label: "区域截图", Accelerator: a.settings.Hotkeys.Screenshot,
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.startCapture() }},
+		// 图片压缩没有全局快捷键，托盘是启动器和触发词之外的固定入口；
+		// 功能关着时 showImageCompressor 自己会提示去功能中心打开。
+		{Label: "图片压缩", Click: func(*mygo.MenuItem, *mygo.Window) { a.showImageCompressor() }},
 		mygo.Separator(),
 	}
 	if a.updatesOn {

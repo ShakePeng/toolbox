@@ -4,6 +4,7 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -184,8 +185,10 @@ func (s *launcherSession) loadIcon(path string, gen int, win *mygo.Window) {
 		defer func() { <-sem }()
 
 		png, err := s.loadAppIcon(path, launcherIconSize)
-		win.Update(func() {
-			if s.closed || s.app.quitting || s.gen != gen {
+		// 用 RunOnMain 而不是 win.Update：一次输入会同时加载多个图标，每个
+		// Update 都是一整帧重绘，合并成一次刷新才不会跟着闪烁。
+		mygo.RunOnMain(func() {
+			if s.closed || s.app.quitting || s.gen != gen || s.win != win {
 				return
 			}
 			ic := s.icons[path]
@@ -195,17 +198,33 @@ func (s *launcherSession) loadIcon(path string, gen int, win *mygo.Window) {
 			ic.loading = false
 			if err != nil || len(png) == 0 {
 				ic.failed = true
+				s.flushIcons()
 				return
 			}
 			// 解码放在主线程，避免对 ui 类型的线程假设。
 			bmp, derr := ui.DecodeBitmap(png)
 			if derr != nil {
 				ic.failed = true
-				return
+			} else {
+				ic.bmp = bmp
 			}
-			ic.bmp = bmp
+			s.flushIcons()
 		})
 	}()
+}
+
+// flushIcons 把同一批图标加载完成后的重绘合并成一次，避免每个图标各触发一帧。
+func (s *launcherSession) flushIcons() {
+	if s.win == nil || s.closed || s.iconFlush != nil {
+		return
+	}
+	win := s.win
+	// 计时器在别的 goroutine 上跑，清标记要回主线程，别在这里直接写会话字段。
+	s.iconFlush = time.AfterFunc(launcherIconFlushDelay, func() {
+		win.Update(func() {
+			s.iconFlush = nil
+		})
+	})
 }
 
 func (s *launcherSession) appIcon(path string) *ui.Bitmap {

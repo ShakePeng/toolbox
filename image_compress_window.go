@@ -147,12 +147,19 @@ type imageCompressSession struct {
 	// settingsOpen 控制压缩设置弹框；设置不再占一整页，避免在工具页和设置页之间来回切换。
 	settingsOpen bool
 
-	jpegQualityText string
-	webpQualityText string
-	pngLevelText    string
-	maxEdgeText     string
-	concurrencyText string
-	newKey          string
+	jpegQualityText  string
+	webpQualityText  string
+	pngLevelText     string
+	maxEdgeText      string
+	concurrencyText  string
+	quotaRefreshText string
+	newKey           string
+
+	// quotaProbing 表示额度探测在飞，用来避免连续开关窗口时发两次请求。
+	// 不做定时器：只在窗口打开、切换引擎、换 Key 时按间隔检查一次。
+	quotaProbing bool
+	// quotaInterval 只给测试注入，非零时覆盖配置里的小时数。
+	quotaInterval time.Duration
 }
 
 func (a *app) showImageCompressor() {
@@ -182,6 +189,9 @@ func (a *app) showImageCompressor() {
 		e.PreventDefault()
 		s.win.Hide()
 	})
+	// 额度刷新只挂在「窗口变成可见」这一下：OnShow 只在不可见→可见时触发，
+	// 反复 Show 已打开的窗口不会重复请求。距上次刷新没超过设定间隔时这里什么都不做。
+	s.win.OnShow(func() { s.refreshQuotaIfDue() })
 	a.compressor = s
 	s.win.Show()
 	s.win.Focus()
@@ -226,6 +236,12 @@ func (s *imageCompressSession) syncSettingDrafts() {
 	// 0 表示不限制，直接显示 0 比留空更好理解。
 	s.maxEdgeText = strconv.Itoa(opts.MaxEdge)
 	s.concurrencyText = strconv.Itoa(cloudConcurrency(s.app.settings.ImageCompress))
+	// 0 是「关闭自动刷新」，原样显示；只有越界值才回落默认，免得输入框出现负数。
+	hours := s.app.settings.ImageCompress.QuotaRefreshHours
+	if hours < 0 || hours > maxQuotaRefreshHours {
+		hours = defaultQuotaRefreshHours
+	}
+	s.quotaRefreshText = strconv.Itoa(hours)
 }
 
 // cloudConcurrency 把配置里的并发张数夹到合法区间，零值（老配置）按默认值处理。
@@ -504,6 +520,92 @@ func hasTinyPNGKey(keys []TinyPNGKey) bool {
 	return false
 }
 
+// probeTinyPNGUsage 是包级变量，测试换成假实现，不真的上传探针。
+var probeTinyPNGUsage = func(ctx context.Context, keys []TinyPNGKey) (int, string, error) {
+	return newTinyPNGCompressor(nil, keys).probeUsage(ctx)
+}
+
+// quotaRefreshInterval 返回额度刷新间隔，0 表示关闭（用户把小时数填成 0）。
+func (s *imageCompressSession) quotaRefreshInterval() time.Duration {
+	if s.quotaInterval > 0 { // 测试注入
+		return s.quotaInterval
+	}
+	hours := s.app.settings.ImageCompress.QuotaRefreshHours
+	if hours <= 0 {
+		return 0
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// quotaRefreshDue 是纯判断：间隔是否已过、是不是云模式、有没有 Key。
+// 单独拆出来是因为定时判断最容易出错（0 表示关闭、上次刷新时间要落盘），
+// 这样可以不联网地测。
+func (s *imageCompressSession) quotaRefreshDue(now time.Time) bool {
+	interval := s.quotaRefreshInterval()
+	if interval <= 0 {
+		return false
+	}
+	cfg := s.app.settings.ImageCompress
+	if cfg.Engine != "tinypng" || !hasTinyPNGKey(cfg.TinyPNGKeys) {
+		return false
+	}
+	// 从没刷新过（0）算到期；否则等间隔走完再刷，避免反复开关窗口都发请求。
+	if cfg.QuotaRefreshedAt <= 0 {
+		return true
+	}
+	return now.Sub(time.Unix(cfg.QuotaRefreshedAt, 0)) >= interval
+}
+
+// refreshQuotaIfDue 在窗口打开时检查一次额度：距上次成功刷新还没到间隔就直接返回，
+// 所以反复开关窗口不会每次都请求。探测本身是上传一张压不动的 1×1 PNG，
+// 服务端不计费，也不需要下载结果。
+func (s *imageCompressSession) refreshQuotaIfDue() {
+	// 没有窗口的会话只存在于测试里：不探测，测试也就不可能真的联网。
+	if s.win == nil || s.quotaProbing || !s.quotaRefreshDue(time.Now()) {
+		return
+	}
+	cfg := s.app.settings.ImageCompress
+	if s.ctx != nil && s.ctx.Err() != nil {
+		return
+	}
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	keys := append([]TinyPNGKey(nil), cfg.TinyPNGKeys...)
+	s.quotaProbing = true
+	go func() {
+		usage, key, err := probeTinyPNGUsage(ctx, keys)
+		s.dispatch(func() {
+			s.quotaProbing = false
+			if err != nil {
+				// 失败不写刷新时间，下次打开窗口还会再试；提示一声就够，不重试。
+				if s.notice == "" && ctx.Err() == nil {
+					s.notice = "额度刷新失败：" + err.Error()
+				}
+				return
+			}
+			s.applyProbedUsage(key, usage, time.Now())
+		})
+	}()
+}
+
+// applyProbedUsage 把探测结果写进当前 Key。探测期间用户可能换了 Key，
+// 对不上就直接丢弃，免得把旧账号的计数写进新 Key。
+func (s *imageCompressSession) applyProbedUsage(key string, usage int, now time.Time) {
+	cfg := &s.app.settings.ImageCompress
+	for i := range cfg.TinyPNGKeys {
+		if strings.TrimSpace(cfg.TinyPNGKeys[i].Key) != key {
+			continue
+		}
+		// 探测是权威值：直接覆盖，才能纠正历史上多记的数字（压缩响应之间才需要取最大）。
+		setTinyPNGUsage(&cfg.TinyPNGKeys[i], usage, now)
+		cfg.QuotaRefreshedAt = now.Unix()
+		_ = s.app.persist()
+		return
+	}
+}
+
 func (s *imageCompressSession) item(id int) *imageCompressItem {
 	for _, item := range s.items {
 		if item.ID == id {
@@ -718,7 +820,10 @@ func (s *imageCompressSession) setEngine(engine string) {
 	// 云端未配置时不要等用户逐张失败后才发现，直接弹出设置弹框。
 	if engine == "tinypng" && !hasTinyPNGKey(s.app.settings.ImageCompress.TinyPNGKeys) {
 		s.openSettings()
+		return
 	}
+	// 切到云端算「打开云端视角」，按间隔检查一次额度；间隔没到就什么都不做。
+	s.refreshQuotaIfDue()
 }
 
 func (s *imageCompressSession) saveNumberSetting(text string, field string) {
@@ -758,6 +863,12 @@ func (s *imageCompressSession) saveNumberSetting(text string, field string) {
 			return
 		}
 		cfg.CloudConcurrency = value
+	case "quotaHours":
+		// 0 是合法值（关闭自动刷新），所以只挡负数和过大值。
+		if value < 0 || value > maxQuotaRefreshHours {
+			return
+		}
+		cfg.QuotaRefreshHours = value
 	}
 	_ = s.app.persist()
 }
@@ -772,10 +883,14 @@ func (s *imageCompressSession) saveTinyPNGKey() {
 	usage, month := 0, ""
 	if len(cfg.TinyPNGKeys) > 0 && cfg.TinyPNGKeys[0].Key == key {
 		usage, month = cfg.TinyPNGKeys[0].Usage, cfg.TinyPNGKeys[0].UsageMonth
+	} else {
+		// 换成另一把 Key 时把刷新时间清零，否则新 Key 的额度要等间隔走完才会刷新。
+		cfg.QuotaRefreshedAt = 0
 	}
 	cfg.TinyPNGKeys = []TinyPNGKey{{Key: key, Usage: usage, UsageMonth: month}}
 	s.newKey = ""
 	_ = s.app.persist()
+	s.refreshQuotaIfDue()
 }
 
 // ---------------- 界面 ----------------
@@ -1146,6 +1261,9 @@ func (s *imageCompressSession) tinyPNGSettings(c *ui.Context) {
 	s.numberField(c, "同时压缩张数（1–6）", &s.concurrencyText, strconv.Itoa(defaultCloudConcurrency),
 		"建议 3 张：每张都要上传和下载，并发 3 就能省掉大半等待；再高容易触发 TinyPNG 限流，5 以上提速不明显",
 		"concurrency")
+	s.numberField(c, "额度刷新间隔（小时，0 关闭）", &s.quotaRefreshText, strconv.Itoa(defaultQuotaRefreshHours),
+		"只在打开压缩窗口时检查：距上次刷新超过这个间隔才重新取一次；到点上传一张 1×1 PNG 读取当月用量，服务端压不动，不计费",
+		"quotaHours")
 }
 
 // thumbnailMaxEdge 是队列缩略图的最长边：卡片上只显示 40 点，按 2 倍屏取 96，
