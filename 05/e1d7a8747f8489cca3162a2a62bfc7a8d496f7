@@ -1,0 +1,84 @@
+CLAUDE.md
+  s_2b9e5c5df4bc17::t_a42658553698f5 204
+  s_2b9e5c5df4bc17::t_a3110dc8b710e1 231
+  s_2b9e5c5df4bc17::t_5f542f61c30b06 164
+  s_2b9e5c5df4bc17::t_4673a70e8d1cc8 71
+  s_2b9e5c5df4bc17::t_6315699fcfc2f2 112
+  s_2b9e5c5df4bc17::t_fd7f4432bbdbf4 200
+  s_2b9e5c5df4bc17::t_e8dc47bcbf431e 201-202
+launcher.go
+  s_2b9e5c5df4bc17::t_49816e1202bd0b 28-34
+  s_2b9e5c5df4bc17::t_91dd6eed1d0d17 250-254
+  s_2b9e5c5df4bc17::t_2bfb4a707cc7ec 90-100
+  s_2b9e5c5df4bc17::t_97ac280b327cdc 217-219
+  s_2b9e5c5df4bc17::t_df99605619a2ad 508-517,520-529,538-541
+  s_2b9e5c5df4bc17::t_e8404329a802df 203-209
+  s_2b9e5c5df4bc17::t_67e0ac82a6dd23 555
+  s_2b9e5c5df4bc17::t_28a9542a513de9 115
+  s_2b9e5c5df4bc17::t_07b90eddb55832 518-519,530-532,537,542-552,556-598
+image_compress_tinypng.go
+  s_2b9e5c5df4bc17::t_ee733cb4380ec7 23-26,29-30
+  s_2b9e5c5df4bc17::t_753be6af44499c 49-61
+  s_2b9e5c5df4bc17::t_df488e887c1f0d 181-247
+  s_2b9e5c5df4bc17::t_13336595ceb955 38-48
+  s_2b9e5c5df4bc17::t_45a85107ee10c9 6
+launcher_apps.go
+  s_2b9e5c5df4bc17::t_a1327243ab7c7f 188-191,201,208-209,211
+  s_2b9e5c5df4bc17::t_8b48695b7a5759 7
+  s_2b9e5c5df4bc17::t_9b445c902fc4bb 216-229
+model.go
+  s_2b9e5c5df4bc17::t_e8986fa5cfe800 112-117
+  s_2b9e5c5df4bc17::t_23a64eff9da15c 13,22-25
+  s_2b9e5c5df4bc17::t_dbd7650730e0cb 84-86
+  s_2b9e5c5df4bc17::t_02af36e87eb4b9 126
+  s_2b9e5c5df4bc17::t_9f0d1d8c37c36b 26-27
+mygo.json
+  s_2b9e5c5df4bc17::t_bab42f9dde8cac 4
+image_compress_tinypng_test.go
+  s_2b9e5c5df4bc17::t_11cf12db612469 130-248
+main.go
+  s_2b9e5c5df4bc17::t_995ed10ea08a1c 185-187
+config.go
+  s_2b9e5c5df4bc17::t_1a715a91f4b761 129-133
+launcher_test.go
+  s_2b9e5c5df4bc17::t_2a09dfbdee39bc 138-141,146-165
+  s_2b9e5c5df4bc17::t_e13de0de08626f 142-145
+image_compress_window_test.go
+  s_2b9e5c5df4bc17::t_242deb38529dce 503-541,543-545,548-550,552,555-561,563-595
+  s_2b9e5c5df4bc17::t_00c1867fe31d40 562
+  s_2b9e5c5df4bc17::t_67eb3b99784ed1 359-364,367,369-372,375,378-379,388-391,397-398,402-403,408-414,416,418,421-422,424-428
+  s_2b9e5c5df4bc17::t_116526b995006d 138-140
+  s_2b9e5c5df4bc17::t_0e8d4f1beb43b8 542,546-547,551,553-554
+  s_2b9e5c5df4bc17::t_7cf73810c3289d 624-652
+image_compress_window.go
+  s_2b9e5c5df4bc17::t_58fa40e3ba420d 150-154,156
+  s_2b9e5c5df4bc17::t_5f8d4ad365a943 192-194
+  s_2b9e5c5df4bc17::t_5c45a3fb7aff4c 155,157-162
+  s_2b9e5c5df4bc17::t_7b4d85452d4042 239-244
+  s_2b9e5c5df4bc17::t_060d53607f9de0 601-602
+  s_2b9e5c5df4bc17::t_267a826178b6ae 886-888,893
+  s_2b9e5c5df4bc17::t_77548f5a98c7b3 540-543,545-546,550,552-564,567
+  s_2b9e5c5df4bc17::t_5b2a7ddf250347 1264-1266
+  s_2b9e5c5df4bc17::t_eb132456a37386 823,825-826
+  s_2b9e5c5df4bc17::t_8d52d7df1e8aec 523-539,544,547-549,551,565-566,568-600,603-608
+  s_2b9e5c5df4bc17::t_9c1f2d32dee568 866-871
+CHANGELOG.md
+  s_2b9e5c5df4bc17::t_20ad09c79d2afe 3-7,9-10,13-15
+  s_2b9e5c5df4bc17::t_42ceb7fdb22d47 8,11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "05e1d7a8747f8489cca3162a2a62bfc7a8d496f7",
+  "prompts": {},
+  "sessions": {
+    "s_2b9e5c5df4bc17": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be14d3e8-bdcc-4e23-bd95-99247d2aeeb2",
+        "model": "workbuddy/deepseek-v4.1-flash"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
