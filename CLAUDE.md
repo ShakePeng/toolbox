@@ -99,11 +99,11 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 功能中心（`overviewSection`）依次展示标题、启动器快捷键与打开按钮（`launcherHero`）、首次引导（`welcomeCard`）、九张功能卡片（`homeFeaturesGroup`）和可折叠的内置命令（`homeCommandsSection`）。
 
-`homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、文件搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、两列 Provider 网格和「翻译剪贴板」；截图是快捷键、权限条和「立即截图」；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索、文件搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus` / `launcherFileStatus`）常显在描述下面一行小字。
+`homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、文件搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、翻译服务列表和「翻译剪贴板」；截图是快捷键、权限条和「立即截图」；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索、文件搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus` / `launcherFileStatus`）常显在描述下面一行小字。
 
 功能中心没有 AI 供应商和应用与更新卡片（入口分别是侧栏和设置页）。配置弹窗只剩启动器快捷键一种，由 `app.configModal`（空 | `launcher-hotkey`）驱动，`openConfigModal` 统一入口；功能设置弹框由 `app.featureModal`（空 | 功能 id）驱动，`openFeatureModal(id)` 是统一入口（翻译浮窗的「打开设置」走这里）。弹框都挂在根视图、内容区之外，并且**渲染顺序即层级**：`featureModalView` 必须排在 `providerModal` 前面，否则从翻译设置里打开的供应商编辑弹框会被压在下层点不到。
 
-响应式规则：窗口宽 `<980` 视为紧凑（侧栏 188、内边距 24），内容宽度封顶 1120；Provider 卡片在 660/430 阈值下降为 3/2/1 列。主题在「设置 → 外观」切换，`Settings.LightTheme` 默认关闭。设置弹框继承当前窗口主题，组件统一使用 `theme.go` 的色板。截图蒙层保留独立深色主题。
+响应式规则：窗口宽 `<980` 视为紧凑（侧栏 188、内边距 24），内容宽度封顶 1120；设置弹框共用 `settingsHeader`，常规设置项用 `settingsRow` 左侧标签、右侧控件，长列表在弹框内滚动。主题在「设置 → 外观」切换，`Settings.LightTheme` 默认关闭。设置弹框继承当前窗口主题，组件统一使用 `theme.go` 的色板。截图蒙层保留独立深色主题。
 
 ### 状态与配置
 
@@ -201,7 +201,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - 额度刷新（`probeUsage`）：TinyPNG 没有查额度的接口，只能上传一张内嵌的 70 字节 1×1 PNG（`tinyPNGProbePNGBase64`，不新增资源文件）再读响应头 `Compression-Count`。实测服务端对它压不动、不计费，所以这是零成本探测；只读响应头，绝不解析 `output.url`，更不下载压缩结果。头缺失或非法必须报错，**不能当 0 处理**，否则跨月时会把用量清零。
 - 刷新时机不做定时器：`refreshQuotaIfDue()` 只挂在窗口 `OnShow`（MyGo 只在不可见→可见时触发）、切到云端引擎、保存新 Key 这三个「窗口打开」语义的入口，由 `quotaRefreshDue()` 判断距 `QuotaRefreshedAt` 是否超过 `QuotaRefreshHours`（默认 6，0 关闭）。`QuotaRefreshedAt` 要落盘，重启后仍然遵守间隔；探测成功才写，失败只提示一次不重试，否则一次网络故障会把间隔白挡几个小时。结果经 `applyProbedUsage` 按「本次实际使用的 Key」字符串匹配后写入，对不上就丢弃（探测期间用户可能换了 Key）；换 Key 时把 `QuotaRefreshedAt` 清零。没有窗口的会话（测试构造的）一律不探测，测试不可能联网。
 - 「下载」在原图旁生成 `-tiny` 文件并重名追加序号；「覆盖原图」必须确认，校验结果可解码且格式一致后，以同目录临时文件 + 备份回滚替换，保留权限。ZIP 只含勾选且已完成的项，去除目录并处理重名。
-- 设置即时保存；TinyPNG 只维护一把 API Key（界面显示脱敏值、可替换或移除），但配置仍是明文。压缩设置是一张卡片 + 弹框：本地模式是 0–6 的 PNG 优化级别、JPEG/WebP 质量和最长边像素四格，外加「PNG 有损量化（256 色）」勾选框（默认开），云端模式显示这一把 Key、「同时压缩张数（1–6）」（默认 3）和「额度刷新间隔（小时，0 关闭）」（默认 6，最长边等本地参数不展示）。标题栏的引擎切换是「TinyPNG 云」在前、「本地压缩」在后，云端模式且配了 Key 时左边显示 `本月剩余 N 次`（本地模式不显示）（`tinyPNGQuota` 用免费额度 500 减掉账本里记的当月用量推算，用完了显示「本月额度已用完」）。图片压缩窗口固定 1000×760，使用浅色卡片工作台：没有独立拖放面板，整块「压缩队列」面板本身就是拖放区（`panel.DroppedFiles()` / `panel.FileDragOver()`，拖入时描边高亮），标题栏右侧依次是打包下载选中、清空队列、一键覆盖、选择图片、开始压缩；队列里是一行两列的压缩卡片（卡片内缩略图、文案和图标按钮同排，按钮文字只放在 Tooltip 里；缩略图在 `loadThumbnails` 里后台缩放成 96 像素位图，不能直接把原图交给 `ui.DecodeBitmap`）；文件对话框/确认/保存走 MyGo 原生 Dialog。
+- 设置即时保存；TinyPNG 只维护一把 API Key（界面显示脱敏值、可替换或移除），但配置仍是明文。压缩设置在独立弹框中：本地模式是 0–6 的 PNG 优化级别、JPEG/WebP 质量和最长边像素四格，外加「PNG 有损量化（256 色）」勾选框（默认开），云端模式显示这一把 Key、「同时压缩张数（1–6）」（默认 3）和「额度刷新间隔（小时，0 关闭）」（默认 6，最长边等本地参数不展示）。标题栏的引擎切换是「TinyPNG 云」在前、「本地压缩」在后，云端模式且配了 Key 时左边显示 `本月剩余 N 次`（本地模式不显示）（`tinyPNGQuota` 用免费额度 500 减掉账本里记的当月用量推算，用完了显示「本月额度已用完」）。图片压缩窗口固定 1000×760，使用浅色卡片工作台：没有独立拖放面板，整块「压缩队列」面板本身就是拖放区（`panel.DroppedFiles()` / `panel.FileDragOver()`，拖入时描边高亮），标题栏右侧依次是打包下载选中、清空队列、一键覆盖、选择图片、开始压缩；队列里是一行两列的压缩卡片（卡片内缩略图、文案和图标按钮同排，按钮文字只放在 Tooltip 里；缩略图在 `loadThumbnails` 里后台缩放成 96 像素位图，不能直接把原图交给 `ui.DecodeBitmap`）；文件对话框/确认/保存走 MyGo 原生 Dialog。
 
 ### 快捷键
 

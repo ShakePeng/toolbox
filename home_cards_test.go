@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -46,78 +47,30 @@ func TestHomeFeatureCardsEqualWidth(t *testing.T) {
 	}
 }
 
-// 划词翻译设置弹框里的服务商网格一行三张卡片：默认三个 provider
-// 应挤满一行，卡片等宽（浅色主题，卡片 #f7f8fa）。
-func TestModalProviderCardsEqualWidth(t *testing.T) {
-	a := newTestApp()
-	a.settings.HasCompletedOnboarding = true
-	a.settings.LightTheme = true
-	tt := ui.NewTester(a.view, 1080, 900)
-	if err := tt.Click("划词翻译设置"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	img := tt.Image()
-	if img == nil {
-		t.Skip("无渲染图像")
-	}
-
-	isCard := func(x, y int) bool {
-		c := img.RGBAAt(x, y)
-		return c.R == 247 && c.G == 248 && c.B == 250 && c.A == 255
-	}
-	segs := func(y int) [][2]int {
-		var out [][2]int
-		start := -1
-		for x := 0; x < 1080; x++ {
-			if isCard(x, y) {
-				if start < 0 {
-					start = x
-				}
-			} else if start >= 0 {
-				if x-start > 100 {
-					out = append(out, [2]int{start, x})
-				}
-				start = -1
+func TestModalProviderRows(t *testing.T) {
+	for _, light := range []bool{false, true} {
+		a := newTestApp()
+		a.settings.LightTheme = light
+		a.settings.HasCompletedOnboarding = true
+		a.featureModal = "translate"
+		tt := ui.NewTester(a.view, 900, 640)
+		tt.Frame()
+		var first, last ui.Rect
+		for i, p := range a.providers {
+			r, ok := tt.Find(p.Name)
+			if !ok {
+				t.Fatalf("找不到服务 %s", p.Name)
 			}
-		}
-		if start >= 0 && 1080-start > 100 {
-			out = append(out, [2]int{start, 1080})
-		}
-		return out
-	}
-	cardRow := func(title string) [][2]int {
-		r, ok := tt.Find(title)
-		if !ok {
-			t.Fatalf("找不到 %q", title)
-		}
-		// providerCard 顶部是 icon 行，标题行往上找到的第一个卡片背景段即可。
-		for dy := -4; dy > -20; dy -= 2 {
-			if s := segs(int(r.Y) + dy); len(s) > 0 {
-				return s
+			if i == 0 {
+				first = r
+			} else if r.X != first.X || r.Y <= last.Y+last.H {
+				t.Errorf("翻译服务未纵向对齐 %s %v", p.Name, r)
 			}
+			last = r
 		}
-		return nil
-	}
-
-	// 三个 provider（百度/Google/AI）应在一行内三等分。
-	row := cardRow("百度翻译")
-	if len(row) != 3 {
-		t.Fatalf("服务商应一行三张卡片，实际 %v", row)
-	}
-	widths := make([]int, len(row))
-	for i, s := range row {
-		widths[i] = s[1] - s[0]
-		// 像素扫描受边缘抗锯齿影响，允许 1px 误差。
-		if widths[i] != widths[0] && abs(widths[i]-widths[0]) > 1 {
-			t.Errorf("三张卡片应等宽：第 %d 张宽 %dpx，首张 %dpx", i, widths[i], widths[0])
-		}
-	}
-	// 卡片间应有 gap（10~20px），不能粘连或重叠。
-	for i := 1; i < len(row); i++ {
-		gap := row[i][0] - row[i-1][1]
-		if gap < 8 || gap > 24 {
-			t.Errorf("卡片 %d 与前一张间距 %dpx 异常（应约 14px）", i, gap)
+		action, ok := tt.Find("翻译剪贴板")
+		if !ok || action.Y <= last.Y+last.H || action.X <= first.X || action.Y+action.H > 640 {
+			t.Errorf("底部操作位置异常 %v", action)
 		}
 	}
 }
@@ -127,4 +80,29 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+func TestLongFeatureModalClose(t *testing.T) {
+	for _, id := range []string{"websearch", "vscode"} {
+		a := newTestApp()
+		a.featureModal = id
+		a.settings.LauncherWebSearchEnabled = true
+		a.settings.LauncherVSCodeEnabled = true
+		for i := 0; i < 24; i++ {
+			name := fmt.Sprintf("demo%d", i)
+			a.settings.LauncherVSCodeFolders = append(a.settings.LauncherVSCodeFolders, "~/"+name)
+			a.settings.LauncherWebSearchEngines = append(a.settings.LauncherWebSearchEngines, LauncherSearchEngine{ID: name, Name: name, Command: name})
+		}
+		tt := ui.NewTester(a.view, 900, 640)
+		tt.Frame()
+		tt.Scroll(450, 320, 0, 340)
+		tt.Frame()
+		if err := tt.Click("关闭 " + homeFeatureTitle(id)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.featureModal != "" {
+			t.Fatalf("%s 滚动后无法关闭", id)
+		}
+	}
 }

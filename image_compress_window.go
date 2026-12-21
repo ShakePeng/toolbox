@@ -1121,25 +1121,18 @@ func (s *imageCompressSession) itemCard(c *ui.Context, item *imageCompressItem) 
 // settingsModal 是压缩设置弹框。关闭只依赖右上角图标和点击遮罩/Esc，
 // 不再单独放「关闭」按钮——系统窗口本身已有关闭入口。
 func (s *imageCompressSession) settingsModal(c *ui.Context) {
-	ui.Column(c).Width(620).Gap(16).Padding(4).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(4).Children(func() {
-				ui.Text(c, "压缩设置").FontSize(21).Bold().TextColor(colText)
-				ui.Text(c, "参数保存在本机，并应用于之后开始的任务").FontSize(11).TextColor(colTextMuted)
-			})
-			// 图标按钮统一走 tinyIconBtn：Button 默认内边距会把图标挤偏，必须自己清零。
-			if tinyIconBtn(c, "tiny-settings-close", "close", "关闭", false).Clicked() {
-				s.settingsOpen = false
-			}
-		})
-		ui.Scroll(c).MaxHeight(520).Children(func() { s.settingsView(c) })
+	ui.Column(c).Width(580).Gap(14).Children(func() {
+		if settingsHeader(c, "image-compress", "压缩设置", "关闭") {
+			s.settingsOpen = false
+		}
+		_, h := c.Size()
+		ui.Scroll(c).MaxHeight(h - 170).Children(func() { s.settingsView(c) })
 	})
 }
 
-// settingsView 是压缩设置弹框的全部内容，本地参数、Key 都放在同一张卡片里，
-// 避免为一段参数再拆一张子卡片。
 func (s *imageCompressSession) settingsView(c *ui.Context) {
-	ui.Column(c).Padding(16).Gap(16).Radius(12).Background(colBg).Border(1, colLine).Children(func() {
+	ui.Column(c).Gap(14).Children(func() {
+		ui.Text(c, "参数保存在本机，并应用于之后开始的任务").FontSize(12).TextColor(colTextMuted)
 		ui.Row(c).Gap(tinyGap).Children(func() {
 			s.engineButton(c, "local", "本地压缩（默认）")
 			s.engineButton(c, "tinypng", "TinyPNG 云")

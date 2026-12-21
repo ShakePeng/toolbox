@@ -151,57 +151,49 @@ func (a *app) providerModal(c *ui.Context) {
 	open := true
 	body := func() {
 		// Modal 自带面板背景和圆角，这里只排内容，避免再画一层卡片形成双层遮罩。
-		ui.Column(c).Width(540).Gap(18).Padding(4).Children(func() {
-			// 头部
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(5).Children(func() {
-					ui.Text(c, "CONFIGURE").FontSize(11).Bold().TextColor(colTextMuted).LetterSpacing(1.4)
-					ui.Text(c, d.Name).FontSize(21).Bold()
-				})
-				closeBtn := ghostBtn(c, "").Label("关闭").Size(34, 34).Center()
-				closeBtn.Children(func() {
-					ui.Icon(c, icon("close")).FontSize(16).TextColor(colTextSoft)
-				})
-				if closeBtn.Clicked() {
-					a.closeProvider()
-				}
-			})
-
-			// 字段
-			ui.Column(c).Gap(14).Children(func() {
-				switch d.Kind {
-				case "baidu":
-					a.modalField(c, "App ID", &d.AppID, "")
-					a.modalField(c, "App 密钥", &d.Secret, "")
-				case "google":
-					a.modalField(c, "Google API Key", &d.APIKey, "")
-				case "openai-compatible":
-					a.aiTranslationFields(c, d)
-				}
-			})
-
-			// 申请指引放在字段附近，用户不用离开配置流程去猜所需凭证。
-			a.providerCredentialGuide(c, d.Kind)
-
-			// 走系统代理
-			ui.Row(c).AlignItems(ui.Center).Gap(18).Padding(13, 14).Radius(11).
-				Background(ui.RGBA(255, 255, 255, 0.035)).Border(1, colLine).Children(func() {
-				ui.Column(c).Grow(1).Gap(3).Children(func() {
-					ui.Text(c, "走系统代理").FontSize(13)
-					ui.Text(c, "默认关闭；仅海外服务无法直连时再按需开启。").FontSize(11).TextColor(colTextMuted)
-				})
-				ui.Switch(c, &d.UseSystemProxy).Label("走系统代理")
-			})
-
-			// 提示
-			hint := "空字段表示未配置；已保存的凭据会直接回显。填写新值会覆盖本机配置中的旧值。"
-			if d.Kind == "openai-compatible" {
-				hint = "AI 翻译的地址和密钥在请求时从所选 AI 供应商读取；修改请到「AI供应商」页。"
+		ui.Column(c).Width(480).Gap(12).Children(func() {
+			if settingsHeader(c, "provider", d.Name, "关闭") {
+				open = false
 			}
-			ui.Row(c).Padding(12).Radius(10).Background(ui.RGBA(255, 255, 255, 0.04)).Children(func() {
-				ui.Text(c, hint).FontSize(11).TextColor(colTextMuted)
-			})
+			_, h := c.Size()
+			ui.Scroll(c).MaxHeight(h - 220).Children(func() {
+				ui.Column(c).Gap(12).Children(func() {
+					// 字段
+					ui.Column(c).Gap(14).Children(func() {
+						switch d.Kind {
+						case "baidu":
+							a.modalField(c, "App ID", &d.AppID, "")
+							a.modalField(c, "App 密钥", &d.Secret, "")
+						case "google":
+							a.modalField(c, "Google API Key", &d.APIKey, "")
+						case "openai-compatible":
+							a.aiTranslationFields(c, d)
+						}
+					})
 
+					// 申请指引放在字段附近，用户不用离开配置流程去猜所需凭证。
+					a.providerCredentialGuide(c, d.Kind)
+
+					// 走系统代理
+					ui.Row(c).AlignItems(ui.Center).Gap(12).Padding(10, 0).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
+						ui.Column(c).Grow(1).Gap(3).Children(func() {
+							ui.Text(c, "走系统代理").FontSize(13)
+							ui.Text(c, "默认关闭；仅海外服务无法直连时再按需开启。").FontSize(11).TextColor(colTextMuted)
+						})
+						ui.Switch(c, &d.UseSystemProxy).Label("走系统代理")
+					})
+
+					// 提示
+					hint := "空字段表示未配置；已保存的凭据会直接回显。填写新值会覆盖本机配置中的旧值。"
+					if d.Kind == "openai-compatible" {
+						hint = "AI 翻译的地址和密钥在请求时从所选 AI 供应商读取；修改请到「AI供应商」页。"
+					}
+					ui.Row(c).Padding(12).Radius(10).Background(ui.RGBA(255, 255, 255, 0.04)).Children(func() {
+						ui.Text(c, hint).FontSize(11).TextColor(colTextMuted)
+					})
+
+				})
+			})
 			// 动作
 			ui.Row(c).AlignItems(ui.Center).Gap(18).Children(func() {
 				ui.Checkbox(c, &d.Enabled, "保存后启用此服务")
@@ -210,7 +202,7 @@ func (a *app) providerModal(c *ui.Context) {
 					if secondaryBtn(c, "取消").Clicked() {
 						a.closeProvider()
 					}
-					if secondaryBtn(c, "保存并测试", btnConfirm).Clicked() {
+					if secondaryBtn(c, "保存并测试").Clicked() {
 						a.saveProvider(true)
 					}
 					if primaryBtn(c, "保存配置").Clicked() {
@@ -288,9 +280,9 @@ func (a *app) aiTranslationFields(c *ui.Context, d *providerDraft) {
 }
 
 func (a *app) modalField(c *ui.Context, label string, val *string, placeholder string) {
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(colTextSoft)
-		ui.TextInput(c, val).Placeholder(placeholder).Label(label).Height(40).WidthPercent(100)
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).Width(112).FontSize(14)
+		ui.TextInput(c.Key(label), val).Placeholder(placeholder).Label(label).Height(36).Grow(1).MinWidth(0)
 	})
 }
 

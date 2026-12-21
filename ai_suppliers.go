@@ -342,25 +342,14 @@ func (a *app) aiSupplierModal(c *ui.Context) {
 	}
 	ui.Modal(c, &open, func() {
 		// Modal 自带面板背景和圆角，这里只排内容，避免再画一层卡片形成双层遮罩。
-		ui.Column(c).Width(540).Gap(16).Padding(4).Children(func() {
+		ui.Column(c).Width(480).Gap(14).Children(func() {
 			title := "添加供应商"
 			if d.idx >= 0 {
 				title = "编辑供应商"
 			}
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(5).Children(func() {
-					ui.Text(c, "AI SUPPLIER").FontSize(11).Bold().TextColor(colTextMuted).LetterSpacing(1.4)
-					ui.Text(c, title).FontSize(21).Bold()
-				})
-				closeBtn := ghostBtn(c, "").Label("关闭").Size(34, 34).Center()
-				closeBtn.Children(func() {
-					ui.Icon(c, icon("close")).FontSize(16).TextColor(colTextSoft)
-				})
-				if closeBtn.Clicked() {
-					a.aiDraft = nil
-				}
-			})
-
+			if settingsHeader(c, "provider", title, "关闭") {
+				open = false
+			}
 			ui.Scroll(c).MaxHeight(formMax).Children(func() {
 				ui.Column(c).Gap(14).Children(func() {
 					a.modalField(c, "名称", &d.Name, "如 OpenAI / 我的中转站")

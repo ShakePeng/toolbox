@@ -1077,26 +1077,7 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 func (a *app) homeFeatureCard(c *ui.Context, f homeFeature) {
 	ui.Column(c.Key("home-feature-"+f.id)).Basis(0).Grow(1).MinWidth(0).MinHeight(144).Padding(14).Gap(7).Radius(14).Background(colCard).Border(1, colLine).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if toolIcon := launcherToolIcons[f.id]; toolIcon != nil {
-				ui.Image(c, toolIcon).Size(32, 32)
-			} else {
-				fg := colAccentStr
-				switch f.id {
-				case "screenshot":
-					fg = ui.Hex("#ffac86")
-					if a.settings.LightTheme {
-						fg = ui.Hex("#b64a1a")
-					}
-				case "image-compress":
-					fg = colSuccess
-				case "websearch":
-					fg = ui.Hex("#ffcf79")
-					if a.settings.LightTheme {
-						fg = ui.Hex("#966009")
-					}
-				}
-				iconTile(c, homeFeatureIcon(f.id), 32, 9, fg.Alpha(0.12), fg)
-			}
+			featureIcon(c, f.id)
 			ui.Spacer(c)
 			if f.hasSettings {
 				gear := ui.Button(c.Key("home-gear-"+f.id), "").Label(f.title+"设置").Tooltip("设置").
@@ -1146,6 +1127,29 @@ func (a *app) homeFeatureCard(c *ui.Context, f homeFeature) {
 	})
 }
 
+func featureIcon(c *ui.Context, id string) {
+	if toolIcon := launcherToolIcons[id]; toolIcon != nil {
+		ui.Image(c, toolIcon).Size(32, 32)
+	} else {
+		fg := colAccentStr
+		switch id {
+		case "screenshot":
+			fg = ui.Hex("#ffac86")
+			if !c.Theme().Dark {
+				fg = ui.Hex("#b64a1a")
+			}
+		case "image-compress":
+			fg = colSuccess
+		case "websearch":
+			fg = ui.Hex("#ffcf79")
+			if !c.Theme().Dark {
+				fg = ui.Hex("#966009")
+			}
+		}
+		iconTile(c, homeFeatureIcon(id), 32, 9, fg.Alpha(0.12), fg)
+	}
+}
+
 // homeFeatureIcon 给没有品牌图标的卡片选一个线性图标。
 func homeFeatureIcon(id string) string {
 	switch id {
@@ -1155,10 +1159,8 @@ func homeFeatureIcon(id string) string {
 		return "language"
 	case "image-compress":
 		return "image-compress"
-	case "translate":
-		return "translate"
-	case "screenshot":
-		return "screenshot"
+	case "translate", "screenshot", "keyboard", "provider":
+		return id
 	}
 	return "app"
 }
@@ -1196,10 +1198,9 @@ func (a *app) featureCommand(id string) string {
 // imageCompressCommandRow 渲染图片压缩触发词编辑行：与 VS Code 等快速打开
 // 的 projectCommandRow 同构，但省去命令探测状态，只负责改词与冲突校验。
 func (a *app) imageCompressCommandRow(c *ui.Context) {
-	ui.Column(c).Gap(7).Children(func() {
-		ui.Text(c, "触发词").FontSize(11).Bold().TextColor(colTextSoft)
+	settingsRow(c, "触发词", func() {
 		in := ui.TextInput(c.Key("image-compress-command"), &a.settings.ImageCompress.Command).
-			Placeholder("tiny").Label("图片压缩触发词").Height(40).WidthPercent(100)
+			Placeholder("tiny").Label("图片压缩触发词").Height(34).Width(150)
 		if in.Changed() {
 			// 触发词在浮窗里必须唯一，被占用时「命令 + 回车」会被别的功能截走，
 			// 所以回退默认触发词并提示，处理方式与快速打开触发词一致。
@@ -1212,48 +1213,70 @@ func (a *app) imageCompressCommandRow(c *ui.Context) {
 			a.afterImageCompressCommandChange()
 		}
 	})
-	ui.Text(c, "示例：输入 "+a.imageCompressCommand()+" 后回车，打开图片压缩窗口。").
-		FontSize(11).TextColor(colTextMuted)
 }
 
-// featureModalView 渲染功能设置弹框：卡片上的齿轮从这里打开，一次只开一个。
+// 只滚动配置项，主操作始终留在右下角。
 func (a *app) featureModalView(c *ui.Context) {
-	if a.featureModal == "" {
+	id := a.featureModal
+	if id == "" {
 		return
 	}
-	id := a.featureModal
+	width := float32(520)
+	action := ""
+	switch id {
+	case "translate":
+		width = 550
+		if a.settings.TranslationEnabled {
+			action = "翻译剪贴板"
+		}
+	case "screenshot":
+		width = 420
+		if a.settings.ScreenshotEnabled {
+			action = "立即截图"
+		}
+	case "image-compress":
+		width = 420
+		if a.settings.ImageCompress.Enabled {
+			action = "打开图片压缩"
+		}
+	case "websearch":
+		width = 600
+	}
+	_, h := c.Size()
 	open := true
 	ui.Modal(c, &open, func() {
-		// 弹框加宽到 760：翻译设置里快捷键与目标语言并排、三张服务商
-		// 卡片一行放下（见 featureSettingsBody），内容不再依赖滚动。
-		ui.Column(c).Width(760).Gap(16).Padding(4).Children(func() {
-			a.featureModalHeader(c, homeFeatureTitle(id))
-			// 内容可能很长（项目文件夹列表），超出部分滚动。
-			ui.Scroll(c).MaxHeight(560).Children(func() {
-				ui.Column(c).Gap(16).Children(func() {
-					a.featureSettingsBody(c, id)
-				})
+		ui.Column(c).Width(width).Children(func() {
+			title := homeFeatureTitle(id)
+			if settingsHeader(c, id, title, "关闭 "+title) {
+				open = false
+			}
+			ui.Scroll(c).MaxHeight(h - 200).Children(func() {
+				body := ui.Column(c)
+				if action == "" {
+					body.Gap(12).Padding(12, 0, 0, 0)
+				}
+				body.Children(func() { a.featureSettingsBody(c, id) })
 			})
+			if action != "" {
+				ui.Row(c).Justify(ui.End).Padding(14, 0, 0, 0).Children(func() {
+					if primaryBtn(c, action).Clicked() {
+						switch id {
+						case "translate":
+							a.translateClipboard()
+						case "screenshot":
+							a.startCapture()
+						case "image-compress":
+							a.showImageCompressor()
+						}
+					}
+				})
+			}
 		})
 	})
-}
-
-// featureModalHeader 是功能设置弹框的标题行，关闭按钮清掉当前弹框。
-func (a *app) featureModalHeader(c *ui.Context, title string) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(5).Children(func() {
-			ui.Text(c, "功能设置").FontSize(11).Bold().TextColor(colTextMuted).LetterSpacing(1.4)
-			ui.Text(c, title).FontSize(21).Bold()
-		})
-		// 标签带上功能名，无障碍读起来明确，测试里也不会和供应商弹窗的「关闭」混淆。
-		closeBtn := ghostBtn(c, "").Label("关闭 "+title).Size(34, 34).Center()
-		closeBtn.Children(func() {
-			ui.Icon(c, icon("close")).FontSize(15).TextColor(colTextSoft)
-		})
-		if closeBtn.Clicked() {
-			a.featureModal = ""
-		}
-	})
+	if !open {
+		a.stopRecording()
+		a.featureModal = ""
+	}
 }
 
 func homeFeatureTitle(id string) string {
@@ -1286,20 +1309,13 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 				FontSize(12).TextColor(colTextMuted)
 			return
 		}
-		// 快捷键和目标语言并排一行：两个都是短字段，分两行浪费弹框高度。
-		ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
-			a.compactHotkeyRow(c, "translate")
-			a.compactLangSelect(c)
-		})
+		a.hotkeyRecorder(c, "translate")
+		a.langSelect(c)
 		// 只有 macOS 需要系统授权；Windows 读取选区走模拟 Ctrl+C，没有授权概念。
 		if runtime.GOOS == "darwin" {
-			a.permissionStrip(c, "辅助功能权限", "用于读取当前应用中被选中的文本。", "accessibility", permissions().Accessibility)
+			a.permissionStrip(c, "辅助功能权限", "accessibility", permissions().Accessibility)
 		}
-		// 弹框加宽后三张服务商卡片一行放下；奇数时占位块补齐等宽。
-		a.providerGridCols(c, 3)
-		if primaryBtn(c, "翻译剪贴板").Clicked() {
-			a.translateClipboard()
-		}
+		a.providerList(c)
 	case "screenshot":
 		if !a.settings.ScreenshotEnabled {
 			ui.Text(c, "开启后按快捷键进入截图标注。").FontSize(12).TextColor(colTextMuted)
@@ -1308,10 +1324,7 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 		a.hotkeyRecorder(c, "screenshot")
 		// Windows 的屏幕捕获不需要授权。
 		if runtime.GOOS == "darwin" {
-			a.permissionStrip(c, "屏幕录制权限", "用于捕获当前显示器画面并进入标注编辑。", "screenRecording", permissions().ScreenRecording)
-		}
-		if primaryBtn(c, "立即截图").Clicked() {
-			a.startCapture()
+			a.permissionStrip(c, "屏幕录制权限", "screenRecording", permissions().ScreenRecording)
 		}
 	case "image-compress":
 		if !a.settings.ImageCompress.Enabled {
@@ -1320,20 +1333,14 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 			return
 		}
 		a.imageCompressCommandRow(c)
-		ui.Text(c, "支持批量选择或拖入图片、质量与最长边调整、单张另存、覆盖原图和 ZIP 打包。").
-			FontSize(12).TextColor(colTextSoft)
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		settingsRow(c, "当前引擎", func() {
 			engine := "本地压缩"
 			if a.settings.ImageCompress.Engine == "tinypng" {
 				engine = "TinyPNG 云"
 			}
-			pill(c, engine, colAccentSoft, colAccentStr)
-			if primaryBtn(c, "打开图片压缩").Clicked() {
-				a.showImageCompressor()
-			}
+			ui.Text(c, engine).FontSize(14)
 		})
-		ui.Text(c, "压缩参数在图片压缩窗口右上角的齿轮里调整。").
-			FontSize(12).TextColor(colTextMuted)
+		ui.Text(c, "在启动器输入 "+a.imageCompressCommand()+" 后回车。压缩参数可在压缩窗口中调整。").Margin(12, 0, 0, 0).FontSize(12).TextColor(colTextMuted)
 	case "websearch":
 		if !a.settings.LauncherWebSearchEnabled {
 			ui.Text(c, "开启后可添加多个搜索引擎，默认提供百度、Google、Bing，也可以自定义。").
@@ -1579,10 +1586,9 @@ func (a *app) forkCommandRow(c *ui.Context) { a.projectCommandRow(c, a.forkTool(
 func (a *app) forkFolderSection(c *ui.Context) { a.projectFolderSection(c, a.forkTool()) }
 
 func (a *app) projectCommandRow(c *ui.Context, t projectTool) {
-	ui.Column(c).Gap(7).Children(func() {
-		ui.Text(c, "触发词").FontSize(11).Bold().TextColor(colTextSoft)
+	settingsRow(c, "触发词", func() {
 		in := ui.TextInput(c.Key(t.id+"-command"), t.command).
-			Placeholder(t.placeholder).Label(t.label + " 触发词").Height(40).WidthPercent(100)
+			Placeholder(t.placeholder).Label(t.label + " 触发词").Height(34).Width(150)
 		if in.Changed() {
 			// 触发词在浮窗里必须唯一，占用内置命令或搜索触发词后「命令 + 空格」
 			// 会被别的功能截走，所以这里拒绝保存并回退到默认触发词。
@@ -1653,8 +1659,7 @@ func (a *app) projectFolderSection(c *ui.Context, t projectTool) {
 		for i, folder := range folders {
 			i, folder := i, folder
 			row := ui.Row(c.Key(t.id+"-folder-"+folder)).Gap(10).AlignItems(ui.Center).
-				Padding(10, 12).Radius(10).Background(ui.RGBA(255, 255, 255, 0.035)).
-				Border(1, colLine)
+				Padding(8, 0).BorderColor(colLine).BorderWidth(0, 0, 1, 0)
 			row.Children(func() {
 				ui.Icon(c, icon("folder")).FontSize(15).TextColor(colTextSoft)
 				ui.Text(c, folder).Grow(1).MinWidth(0).FontSize(12).
@@ -1684,8 +1689,7 @@ func (a *app) webSearchSettings(c *ui.Context) {
 		}
 		for i := range a.settings.LauncherWebSearchEngines {
 			eng := &a.settings.LauncherWebSearchEngines[i]
-			ui.Column(c.Key("websearch-"+eng.ID)).Gap(8).Padding(12).Radius(10).
-				Background(ui.RGBA(255, 255, 255, 0.035)).Border(1, colLine).Children(func() {
+			ui.Column(c.Key("websearch-"+eng.ID)).Gap(8).Padding(8, 0, 14, 0).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
 				fieldLabel := func(text string) {
 					ui.Text(c, text).FontSize(11).TextColor(colTextMuted).Width(52)
 				}

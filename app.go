@@ -258,17 +258,6 @@ func (a *app) contentWidth(c *ui.Context) float32 {
 	return w
 }
 
-func (a *app) providerColumns(c *ui.Context) int {
-	switch cw := a.contentWidth(c); {
-	case cw >= 660:
-		return 3
-	case cw >= 430:
-		return 2
-	default:
-		return 1
-	}
-}
-
 func (a *app) sidebar(c *ui.Context) {
 	ui.Column(c).Width(a.sidebarWidth(c)).Shrink(0).Padding(24, 18, 20, 18).Gap(30).
 		Background(colBgElevated).BorderColor(colLine).BorderEndWidth(1).Children(func() {
@@ -372,14 +361,15 @@ func (a *app) launcherHero(c *ui.Context) {
 		pill(c, a.launcherHotkeyStatus(), colBg, colTextSoft)
 		ui.Spacer(c)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			label := "调整"
 			if hotkey == "" {
-				if secondaryBtn(c, "设置快捷键").Clicked() {
-					a.openConfigModal("launcher-hotkey")
-				}
-				return
+				label = "设置快捷键"
 			}
-			if secondaryBtn(c, "调整").Clicked() {
+			if secondaryBtn(c, label).Background(colBg).Border(1, colAccentStr).TextColor(colText).Bold().Clicked() {
 				a.openConfigModal("launcher-hotkey")
+			}
+			if hotkey == "" {
+				return
 			}
 			if primaryBtn(c, "打开启动器").Clicked() {
 				a.startLauncher()
@@ -422,108 +412,69 @@ func (a *app) configModalView(c *ui.Context) {
 			a.launcherHotkeyModal(c)
 		}
 	})
+	if !open {
+		a.stopRecording()
+		a.configModal = ""
+	}
 }
 
-// modalHeader 是配置弹窗共用的标题行（可关闭）。
-func (a *app) modalHeader(c *ui.Context, eyebrow, title string) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(5).Children(func() {
-			ui.Text(c, eyebrow).FontSize(11).Bold().TextColor(colTextMuted).LetterSpacing(1.4)
-			ui.Text(c, title).FontSize(21).Bold()
-		})
-		closeBtn := ghostBtn(c, "").Label("关闭").Size(34, 34).Center()
-		closeBtn.Children(func() {
-			ui.Icon(c, icon("close")).FontSize(15).TextColor(colTextSoft)
-		})
-		if closeBtn.Clicked() {
+func settingsHeader(c *ui.Context, id, title, closeLabel string) bool {
+	clicked := false
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(0, 0, 14, 0).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
+		featureIcon(c, id)
+		ui.Text(c, title).Grow(1).MinWidth(0).MaxLines(1).FontSize(19).Bold()
+		b := ghostBtn(c, "").Label(closeLabel).Size(32, 32).Padding(0).Border(0, ui.Transparent).Center()
+		b.Children(func() { ui.Icon(c, icon("close")).FontSize(16).TextColor(colTextSoft) })
+		clicked = b.Clicked()
+	})
+	return clicked
+}
+
+func settingsRow(c *ui.Context, label string, body func()) {
+	ui.Row(c).MinHeight(54).AlignItems(ui.Center).Gap(8).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
+		ui.Text(c, label).FontSize(14).Grow(1)
+		body()
+	})
+}
+
+func (a *app) launcherHotkeyModal(c *ui.Context) {
+	ui.Column(c).Width(360).Children(func() {
+		if settingsHeader(c, "keyboard", "启动器快捷键", "关闭") {
+			a.stopRecording()
 			a.configModal = ""
 		}
-	})
-}
-
-// launcherHotkeyModal 只放唤起快捷键的录制，从功能中心主卡的「调整」进入。
-func (a *app) launcherHotkeyModal(c *ui.Context) {
-	ui.Column(c).Width(540).Gap(16).Padding(4).Children(func() {
-		a.modalHeader(c, "LAUNCHER", "启动器快捷键")
 		a.hotkeyRecorder(c, "launcher")
-		ui.Text(c, "留空时不注册全局快捷键；录制后立即生效。").FontSize(12).TextColor(colTextMuted)
+		ui.Text(c, "留空时不注册全局快捷键，录制后立即生效。").Margin(12, 0, 0, 0).FontSize(12).TextColor(colTextMuted)
 	})
 }
 
-// providerGrid 按可用宽度把服务卡排成 3/2/1 列。
-func (a *app) providerGrid(c *ui.Context) {
-	a.providerGridCols(c, a.providerColumns(c))
-}
-
-// providerGridCols 按指定列数排布服务商卡片；弹窗里宽度固定，直接传列数。
-func (a *app) providerGridCols(c *ui.Context, cols int) {
-	if cols <= 1 {
-		ui.Column(c).Gap(14).Children(func() {
-			for i := range a.providers {
-				a.providerCard(c, i)
-			}
-		})
-		return
-	}
-	for i := 0; i < len(a.providers); i += cols {
-		end := min(i+cols, len(a.providers))
-		ui.Row(c).Gap(14).AlignItems(ui.Stretch).Children(func() {
-			for j := i; j < end; j++ {
-				a.providerCard(c, j).Grow(1)
-			}
-			// 占位块必须复刻卡片的主轴基准：flex 布局把基准下限钳到
-			// padding+border，providerCard 自带 38px 基准而裸 Box 是 0，
-			// 末行卡片会多分半个基准的宽度、比其他行长 19px。透明边框
-			// 不参与绘制，只贡献基准。Basis(0) 在此冗余：Grow 会把
-			// basis 置 0%，写了也压不过 padding+border 的下限。
-			for k := end - i; k < cols; k++ {
-				ui.Box(c).Padding(18).Border(1, ui.Color{}).Grow(1)
-			}
-		})
-	}
-}
-
-func (a *app) providerCard(c *ui.Context, i int) ui.Element {
-	p := &a.providers[i]
-	bc := colLine
-	if p.Enabled {
-		bc = colAccent
-	}
-	return ui.Column(c).MinWidth(0).MinHeight(210).Padding(18).Radius(17).
-		Background(colCard).Border(1, bc).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Size(38, 38).Center().Radius(11).Background(ui.Hex("#f4f4f6")).Children(func() {
-				ui.Icon(c, providerIcon(p.Kind)).FontSize(21).TextColor(brandColor(p.Kind))
+func (a *app) providerList(c *ui.Context) {
+	ui.Text(c, "翻译服务").FontSize(13).TextColor(colTextMuted).Margin(16, 0, 4, 0)
+	for i := range a.providers {
+		p := &a.providers[i]
+		ui.Row(c.Key("translation-"+p.Kind)).MinHeight(61).Gap(12).AlignItems(ui.Center).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
+			ui.Row(c).Size(32, 32).Center().Radius(9).Background(ui.Hex("#f4f4f6")).Children(func() {
+				ui.Icon(c, providerIcon(p.Kind)).FontSize(19).TextColor(brandColor(p.Kind))
 			})
-			ui.Spacer(c)
+			ui.Column(c).Grow(1).Gap(4).Children(func() {
+				ui.Text(c, p.Name).FontSize(14).Bold()
+				state, proxy := "待配置", "直连"
+				if p.Configured {
+					state = "已配置"
+				}
+				if p.UseSystemProxy {
+					proxy = "系统代理"
+				}
+				ui.Text(c, state+"  ·  "+proxy).FontSize(12).TextColor(colTextMuted)
+			})
+			if ghostBtn(c, "配置").Label(p.Name+"配置").TextColor(colAccentStr).Border(0, ui.Transparent).Clicked() {
+				a.openProvider(i)
+			}
 			if ui.Switch(c, &p.Enabled).Label(p.Name + "启用").Changed() {
 				a.afterProviderChange()
 			}
 		})
-		ui.Column(c).Gap(6).Margin(18, 0, 0, 0).Children(func() {
-			ui.Text(c, p.Name).FontSize(15).Bold()
-			ui.Text(c, p.Description).FontSize(12).TextColor(colTextSoft)
-		})
-		ui.Spacer(c)
-		ui.Row(c).AlignItems(ui.Center).Margin(18, 0, 0, 0).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				if p.Configured {
-					pill(c, "已配置", ui.RGBA(82, 211, 154, 0.12), colSuccess)
-				} else {
-					pill(c, "待配置", colBgSoft, colTextSoft)
-				}
-				proxy := "直连"
-				if p.UseSystemProxy {
-					proxy = "系统代理"
-				}
-				pill(c, proxy, colBgSoft, colTextSoft)
-			})
-			ui.Spacer(c)
-			if ghostBtn(c, "配置").Label(p.Name + "配置").Clicked() {
-				a.openProvider(i)
-			}
-		})
-	})
+	}
 }
 
 // ---------------- 设置 ----------------
@@ -640,152 +591,64 @@ func (a *app) intro(c *ui.Context, eyebrow, title, desc string, right func()) {
 	})
 }
 
-func (a *app) permissionStrip(c *ui.Context, title, desc, kind string, ok bool) {
-	ui.Row(c).Gap(20).AlignItems(ui.Center).Padding(18, 20).Radius(16).Background(colCard).
-		Border(1, colLine).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).MinWidth(240).Children(func() {
-			iconTile(c, "shield", 38, 11, colBgSoft, colTextSoft)
-			ui.Column(c).Gap(3).Children(func() {
-				ui.Text(c, title).FontSize(15).Bold()
-				ui.Text(c, desc).FontSize(12).TextColor(colTextMuted)
-			})
-		})
-		ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center).Children(func() {
-			if ok {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(12).Radius(12).Grow(1).
-					Background(ui.RGBA(255, 255, 255, 0.035)).Border(1, colLine).Children(func() {
-					ui.Row(c).Size(24, 24).Center().Radius(12).Background(ui.RGBA(82, 211, 154, 0.12)).Children(func() {
-						ui.Icon(c, icon("check")).FontSize(13).TextColor(colSuccess)
-					})
-					ui.Column(c).Gap(2).Children(func() {
-						ui.Text(c, "已授权").FontSize(12)
-						ui.Text(c, "系统设置中已允许").FontSize(11).TextColor(colTextMuted)
-					})
-				})
-			} else {
-				item := ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(12).Radius(12).Grow(1).
-					Background(ui.RGBA(255, 255, 255, 0.035)).Border(1, colLine)
-				item.Children(func() {
-					ui.Row(c).Size(24, 24).Center().Radius(12).Background(ui.RGBA(255, 107, 104, 0.12)).Children(func() {
-						ui.Icon(c, icon("alert")).FontSize(13).TextColor(colDanger)
-					})
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, "需要授权").FontSize(12)
-						ui.Text(c, "点击打开 macOS 系统设置").FontSize(11).TextColor(colTextMuted)
-					})
-					ui.Icon(c, icon("arrow")).FontSize(15).TextColor(colTextMuted)
-				})
-				if item.Clicked() {
-					a.onPermission(kind)
-				}
-			}
-		})
+func (a *app) permissionStrip(c *ui.Context, title, kind string, ok bool) {
+	settingsRow(c, title, func() {
+		if ok {
+			ui.Icon(c, icon("check")).FontSize(15).TextColor(colSuccess)
+			ui.Text(c, "已授权").FontSize(13).TextColor(colSuccess)
+		} else if ghostBtn(c, "前往授权").TextColor(colAccentStr).Clicked() {
+			a.onPermission(kind)
+		}
 	})
 }
 
-// hotkeyRecorder 录快捷键的完整行：标题独占一行，输入框加录制按钮。
-// 弹框里的紧凑并排版用 compactHotkeyRow。
 func (a *app) hotkeyRecorder(c *ui.Context, slot string) {
 	recording := a.recording == slot
-	label := formatHotkey(a.currentHotkey(slot))
+	acc := a.currentHotkey(slot)
+	label := formatHotkey(acc)
 	tc := colText
 	if recording {
 		label = "按下新的组合键…"
 		tc = colAccentStr
 	}
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "快捷键").FontSize(11).Bold().TextColor(colTextSoft)
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).Height(40).Padding(0, 12).Radius(10).Background(colBg).
-				Border(1, colLine).Children(func() {
-				ui.Text(c, label).FontSize(13).TextColor(tc)
-			})
-			if recording {
-				if secondaryBtn(c, "取消", btnDanger).Clicked() {
-					a.stopRecording()
-				}
-				if acc, ok := captureHotkey(c); ok {
-					a.setHotkey(slot, acc)
-					// 录制期间全局快捷键是注销状态，这里恢复注册；
-					// 录到的新值立即生效，同时落盘，避免重启后回退。
-					a.stopRecording()
-					switch err := a.persist(); {
-					case err != nil:
-						a.toast("保存失败：" + err.Error())
-					default:
-						if other, ok := a.findHotkeyConflict(slot); ok {
-							a.toast("提示：该快捷键与「" + other + "」重复，可能相互冲突")
-						} else {
-							a.toast("快捷键已更新：" + formatHotkey(acc))
-						}
-					}
-				}
-			} else if secondaryBtn(c, "录制", btnConfirm).Clicked() {
-				a.startRecording(slot)
+	settingsRow(c, "快捷键", func() {
+		keys := strings.Split(acc, "+")
+		if recording || len(keys) == 1 || len(acc) > 20 {
+			keys = []string{label}
+		} else {
+			for i := 0; i < len(keys)-1; i++ {
+				keys[i] = strings.TrimSuffix(formatHotkey(keys[i]+"+"), "+")
 			}
-		})
-	})
-}
-
-// compactHotkeyRow 是弹框里的紧凑版快捷键行：标签放在同一行左侧，
-// 录制输入框占剩余宽度，和 langSelectRow 拼成一行两字段。
-func (a *app) compactHotkeyRow(c *ui.Context, slot string) {
-	recording := a.recording == slot
-	label := formatHotkey(a.currentHotkey(slot))
-	tc := colText
-	if recording {
-		label = "按下新的组合键…"
-		tc = colAccentStr
-	}
-	ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
-		ui.Text(c, "快捷键").FontSize(11).Bold().TextColor(colTextSoft)
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).Height(40).Padding(0, 12).Radius(10).Background(colBg).
-				Border(1, colLine).Children(func() {
-				ui.Text(c, label).FontSize(13).TextColor(tc)
-			})
-			if recording {
-				if secondaryBtn(c, "取消", btnDanger).Clicked() {
-					a.stopRecording()
-				}
-				if acc, ok := captureHotkey(c); ok {
-					a.setHotkey(slot, acc)
-					a.stopRecording()
-					switch err := a.persist(); {
-					case err != nil:
-						a.toast("保存失败：" + err.Error())
-					default:
-						if other, ok := a.findHotkeyConflict(slot); ok {
-							a.toast("提示：该快捷键与「" + other + "」重复，可能相互冲突")
-						} else {
-							a.toast("快捷键已更新：" + formatHotkey(acc))
-						}
-					}
-				}
-			} else if secondaryBtn(c, "录制", btnConfirm).Clicked() {
-				a.startRecording(slot)
-			}
-		})
-	})
-}
-
-// compactLangSelect 是弹框里的紧凑版语言选择：与完整版的落盘逻辑一致，
-// 只是宽度跟随所在行分配，不再独占 100%。
-func (a *app) compactLangSelect(c *ui.Context) {
-	labels := make([]string, len(targetLangOptions))
-	for i, o := range targetLangOptions {
-		labels[i] = o.Label
-	}
-	ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
-		ui.Text(c, "默认目标语言").FontSize(11).Bold().TextColor(colTextSoft)
-		ui.Select(c, &a.langSel, labels).WidthPercent(100).Height(40).Label("默认目标语言")
-	})
-	if a.settings.TargetLang != langCode(a.langSel) {
-		a.settings.TargetLang = langCode(a.langSel)
-		if err := a.persist(); err != nil {
-			a.toast("保存失败：" + err.Error())
 		}
-	}
+		for _, key := range keys {
+			ui.Row(c).MinWidth(30).Height(30).Padding(0, 8).Radius(7).Center().Background(colCard).Border(1, colLineStrong).Children(func() {
+				ui.Text(c, key).FontSize(14).TextColor(tc)
+			})
+		}
+		if recording {
+			if secondaryBtn(c, "取消", btnDanger).Clicked() {
+				a.stopRecording()
+			}
+			if acc, ok := captureHotkey(c); ok {
+				a.setHotkey(slot, acc)
+				// 录制期间全局快捷键是注销状态，这里恢复注册；
+				// 录到的新值立即生效，同时落盘，避免重启后回退。
+				a.stopRecording()
+				switch err := a.persist(); {
+				case err != nil:
+					a.toast("保存失败：" + err.Error())
+				default:
+					if other, ok := a.findHotkeyConflict(slot); ok {
+						a.toast("提示：该快捷键与「" + other + "」重复，可能相互冲突")
+					} else {
+						a.toast("快捷键已更新：" + formatHotkey(acc))
+					}
+				}
+			}
+		} else if secondaryBtn(c, "录制").MinHeight(32).Clicked() {
+			a.startRecording(slot)
+		}
+	})
 }
 
 func (a *app) langSelect(c *ui.Context) {
@@ -793,9 +656,8 @@ func (a *app) langSelect(c *ui.Context) {
 	for i, o := range targetLangOptions {
 		labels[i] = o.Label
 	}
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "默认目标语言").FontSize(11).Bold().TextColor(colTextSoft)
-		ui.Select(c, &a.langSel, labels).WidthPercent(100).Height(40).Label("默认目标语言")
+	settingsRow(c, "默认目标语言", func() {
+		ui.Select(c, &a.langSel, labels).Width(150).Height(34).Label("默认目标语言")
 	})
 	if a.settings.TargetLang != langCode(a.langSel) {
 		a.settings.TargetLang = langCode(a.langSel)

@@ -39,6 +39,7 @@ func TestRenderSnapshots(t *testing.T) {
 		{"overview_commands_expanded_1080", "overview", 1080, 1500, false},
 		{"ai_1080", "ai", 1080, 760, false},
 		{"settings_1080", "settings", 1080, 760, false},
+		{"translate_light", "overview", 900, 640, false},
 		{"overview_translate_modal_1080", "overview", 1080, 900, false},
 		{"overview_screenshot_modal_1080", "overview", 1080, 900, false},
 		{"overview_image_compress_modal_1080", "overview", 1080, 900, false},
@@ -60,7 +61,7 @@ func TestRenderSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.settings.HasCompletedOnboarding = true
-		a.settings.LightTheme = s.name == "overview_light_1080"
+		a.settings.LightTheme = s.name == "overview_light_1080" || s.name == "translate_light"
 		if s.name == "overview_vscode_modal_1080" {
 			a.settings.LauncherVSCodeEnabled = true
 			a.settings.LauncherVSCodeCommand = "code"
@@ -81,7 +82,7 @@ func TestRenderSnapshots(t *testing.T) {
 		if s.name == "overview_commands_expanded_1080" {
 			a.homeCommandsExpanded = true
 		}
-		if s.name == "overview_translate_modal_1080" {
+		if s.name == "overview_translate_modal_1080" || s.name == "translate_light" {
 			a.featureModal = "translate"
 		}
 		if s.name == "overview_screenshot_modal_1080" {
