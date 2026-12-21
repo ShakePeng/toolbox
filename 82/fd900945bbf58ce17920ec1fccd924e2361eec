@@ -1,0 +1,83 @@
+app.go
+  s_c7b7a58fd2ff6d::t_229c3ba7372565 190,200-201,208,236,238,274,357,394,420,490,826,828,833
+  s_c7b7a58fd2ff6d::t_a458ed36238550 277-279,307,531-551,571,592-594
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 363,369-373,562-570,572,823,829-830,835,837-842,844
+  s_c7b7a58fd2ff6d::t_68b20b4c09de20 573-574
+translation_window.go
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 388
+  s_c7b7a58fd2ff6d::t_229c3ba7372565 387,390,448,535
+launcher_test.go
+  s_c7b7a58fd2ff6d::t_9de4d4209bc176 4,522-539
+  s_c7b7a58fd2ff6d::t_a458ed36238550 58,110,127
+  s_c7b7a58fd2ff6d::t_18a09a166bae3b 540
+image_compress_window.go
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 854
+  s_c7b7a58fd2ff6d::t_229c3ba7372565 38,43-44,50-51,57,853,855,859-861,880,882-883,888,890,898,900,916,919,941,948,952-954,957,987-988,990-991,1014-1015,1025,1027-1028,1030,1043,1051,1055,1060,1074,1078,1080,1082,1084,1090,1127-1128,1142,1147,1165,1171,1176,1198,1200,1202-1204
+CHANGELOG.md
+  s_c7b7a58fd2ff6d::t_f79f4fdb8d7ea3 3
+  s_c7b7a58fd2ff6d::t_7b51b4afbdeb2d 4-6,8-14
+  s_c7b7a58fd2ff6d::t_7b02d19b079a5c 7
+provider.go
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 223
+capture.go
+  s_c7b7a58fd2ff6d::t_229c3ba7372565 975
+icons.go
+  s_c7b7a58fd2ff6d::t_a458ed36238550 49
+render_test.go
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 32,47,62-63,143-144
+  s_c7b7a58fd2ff6d::t_a458ed36238550 57-61
+main_test.go
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 486
+  s_c7b7a58fd2ff6d::t_a458ed36238550 510-540
+home_cards_test.go
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 9,11-18,20-22,24-44,54
+model.go
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 38
+ai_suppliers.go
+  s_c7b7a58fd2ff6d::t_229c3ba7372565 223
+go.mod
+  s_c7b7a58fd2ff6d::t_c66d9102a89b2e 10
+  s_c7b7a58fd2ff6d::t_1a7f9ea74cdf5e 19
+launcher_app_watch.go
+  s_c7b7a58fd2ff6d::t_b4031216820bcd 1-75,80-122
+  s_c7b7a58fd2ff6d::t_7b02d19b079a5c 76-79
+mygo.json
+  s_c7b7a58fd2ff6d::t_f79f4fdb8d7ea3 4
+launcher.go
+  s_c7b7a58fd2ff6d::t_a458ed36238550 945,947,949-951,954-957,959-961,963-966,1083-1088,1090-1098
+  s_c7b7a58fd2ff6d::t_9de4d4209bc176 962,1612
+  s_c7b7a58fd2ff6d::t_b4031216820bcd 52-54,249,852,980,1922
+  s_c7b7a58fd2ff6d::t_229c3ba7372565 739,743,1226
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 24,740,764,777-779,798,871,874,876,881,883,886,943,1036,1044,1047-1050,1053-1070,1078-1079,1081,1099-1105,1107-1108,1110-1124,1126-1141,1143-1144,1166,1371,1377
+theme.go
+  s_c7b7a58fd2ff6d::t_229c3ba7372565 5,40,66-67
+  s_c7b7a58fd2ff6d::t_d5df85986d5e4e 7-23,42-44,46,56,59,68-69,71-80,82-86
+launcher_apps.go
+  s_c7b7a58fd2ff6d::t_b4031216820bcd 28,31-33,36-53,68-75,77,83,89-117,238,251
+launcher_app_watch_test.go
+  s_c7b7a58fd2ff6d::t_7b02d19b079a5c 1-84
+CLAUDE.md
+  s_c7b7a58fd2ff6d::t_7b51b4afbdeb2d 86,100,102,106
+  s_c7b7a58fd2ff6d::t_7b02d19b079a5c 167
+README.md
+  s_c7b7a58fd2ff6d::t_7b51b4afbdeb2d 9,12
+  s_c7b7a58fd2ff6d::t_7b02d19b079a5c 10
+go.sum
+  s_c7b7a58fd2ff6d::t_4621a2471c9a0f 5-6,17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "82fd900945bbf58ce17920ec1fccd924e2361eec",
+  "prompts": {},
+  "sessions": {
+    "s_c7b7a58fd2ff6d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2970a-5662-7793-8bbd-ae0d100c4832",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
