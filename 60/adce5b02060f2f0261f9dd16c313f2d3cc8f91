@@ -1,0 +1,50 @@
+ai_suppliers.go
+  s_c7b7a58fd2ff6d::t_e7c087f8dfdd41 345,350-352
+mygo.json
+  s_99c057441c27fe::t_80f61ed4d7d730 4
+CHANGELOG.md
+  s_99c057441c27fe::t_15b8901ebbb544 3-15
+home_cards_test.go
+  s_c7b7a58fd2ff6d::t_53ea044d8bb132 4,84-107
+  s_c7b7a58fd2ff6d::t_e7c087f8dfdd41 50-62,64-67,69,71-73
+  s_c7b7a58fd2ff6d::t_6147abdc973fcf 108
+provider.go
+  s_c7b7a58fd2ff6d::t_e7c087f8dfdd41 154-172,174-175,177-184,186-193,195,205,283-285
+app.go
+  s_c7b7a58fd2ff6d::t_53ea044d8bb132 424,607-608,615-616
+  s_c7b7a58fd2ff6d::t_4926f7e4f3a790 364,366,368,371-372
+  s_c7b7a58fd2ff6d::t_67d9eedcdc6e8d 373,415-418,421-423,425-428,430,433-436,440-448,451-457,459-461,463,468,470,473-475,477,594-601,614,617-620,622-625,627-644,648-649,651,659-660
+CLAUDE.md
+  s_c7b7a58fd2ff6d::t_53ea044d8bb132 102,106,204
+render_test.go
+  s_c7b7a58fd2ff6d::t_e7c087f8dfdd41 42,64,85
+launcher.go
+  s_c7b7a58fd2ff6d::t_53ea044d8bb132 1080,1130-1152,1162-1163
+  s_c7b7a58fd2ff6d::t_67d9eedcdc6e8d 1201,1203,1218,1220-1221,1224-1245,1248-1258,1260-1273,1276-1279,1312-1313,1316,1318,1327,1336,1341,1343,1589,1591,1662,1692
+image_compress_window.go
+  s_c7b7a58fd2ff6d::t_e7c087f8dfdd41 1124-1129,1134-1135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "60adce5b02060f2f0261f9dd16c313f2d3cc8f91",
+  "prompts": {},
+  "sessions": {
+    "s_99c057441c27fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9ce34b71-b9a8-4b31-9e8b-79492fb8760f",
+        "model": "workbuddy/glm-5.4"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    },
+    "s_c7b7a58fd2ff6d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2970a-5662-7793-8bbd-ae0d100c4832",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
