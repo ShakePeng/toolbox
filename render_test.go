@@ -29,6 +29,7 @@ func TestRenderSnapshots(t *testing.T) {
 		open bool
 	}
 	snaps := []snapshot{
+		{"overview_light_1080", "overview", 1080, 760, false},
 		{"overview_1080", "overview", 1080, 760, false},
 		// 功能中心很长：启动项卡片和内置命令在首屏之下，用高窗口完整渲染。
 		{"overview_full_1080", "overview", 1080, 1500, false},
@@ -43,7 +44,7 @@ func TestRenderSnapshots(t *testing.T) {
 		{"overview_image_compress_modal_1080", "overview", 1080, 900, false},
 		{"modal_launcher_hotkey_1080", "overview", 1080, 760, false},
 		{"modal_provider_1080", "overview", 1080, 760, true},
-		// 从功能设置弹框里打开的供应商编辑，要跟着走浅色，不能白底叠黑框。
+		// 从功能设置弹框里打开的供应商编辑，跟随主窗口主题。
 		{"modal_provider_from_feature_1080", "overview", 1080, 900, true},
 		// 收窄到最小窗口，验证堆叠/降列
 		{"overview_900", "overview", 900, 640, false},
@@ -53,6 +54,13 @@ func TestRenderSnapshots(t *testing.T) {
 	for _, s := range snaps {
 		a := newTestApp()
 		a.section = s.sec
+		var err error
+		a.icon, err = ui.DecodeBitmap(iconPNG)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.settings.HasCompletedOnboarding = true
+		a.settings.LightTheme = s.name == "overview_light_1080"
 		if s.name == "overview_vscode_modal_1080" {
 			a.settings.LauncherVSCodeEnabled = true
 			a.settings.LauncherVSCodeCommand = "code"
@@ -132,6 +140,8 @@ func TestRenderSnapshots(t *testing.T) {
 	}
 	renderLauncher("launcher_window_empty", "")
 	renderLauncher("launcher_window", "code")
+	launcher.app.settings.LightTheme = true
+	renderLauncher("launcher_light", "code")
 
 	// VSCode 项目模式：输入 code + 空格后列出配置目录的下一级项目。
 	project, _ := newTestProjectLauncher()

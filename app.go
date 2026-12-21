@@ -187,7 +187,7 @@ func (a *app) notify(msg string) {
 // ---------------- 视图根 ----------------
 
 func (a *app) view(c *ui.Context) {
-	th := sToolsTheme()
+	defer a.usePalette()()
 
 	if a.recording != "" && c.Shortcut(0, ui.KeyEscape) {
 		a.stopRecording()
@@ -197,26 +197,15 @@ func (a *app) view(c *ui.Context) {
 		a.section = "overview"
 	}
 
-	ui.Themed(c, th).Fill().Children(func() {
-		shell := ui.Column(c).Fill()
-		// 深色纵向渐变 + 顶部暖色光晕，对齐原版 body 背景。
-		shell.Gradient(ui.Hex("#292a2e"), colBg, 180)
-		shell.Children(func() {
-			// 光晕要铺满整个窗口：之前限高 380，半径 520 的光晕在底部被硬切，
-			// 渐变会突然断掉，露出一条横向接缝。
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
-				RadialGradient(ui.RadialGradient{
-					Stops:  []ui.GradientStop{{Color: colAccentSoft, At: 0}, {Color: ui.Transparent, At: 1}},
-					Center: ui.Point{X: 0.72, Y: 0},
-					Radius: 520,
-				})
+	ui.Themed(c, a.windowTheme()).Fill().Children(func() {
+		ui.Column(c).Fill().Background(colBg).Children(func() {
 			ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 				a.sidebar(c)
 				a.content(c)
 			})
 			if a.toastMsg != "" {
 				ui.Row(c).Absolute().LeftPercent(50).Bottom(26).TranslatePercent(-50, 0).
-					IgnoreInput(true).Padding(11, 17).Radius(999).Background(ui.RGBA(52, 53, 58, 0.96)).
+					IgnoreInput(true).Padding(11, 17).Radius(999).Background(colCard).
 					Border(1, colLineStrong).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, 0.35)).Children(func() {
 					ui.Text(c, a.toastMsg).FontSize(12).TextColor(colText)
 				})
@@ -244,9 +233,9 @@ func (a *app) compact(c *ui.Context) bool { return a.winWidth(c) < 980 }
 
 func (a *app) sidebarWidth(c *ui.Context) float32 {
 	if a.compact(c) {
-		return 196
+		return 188
 	}
-	return 232
+	return 208
 }
 
 func (a *app) contentPad(c *ui.Context) float32 {
@@ -282,10 +271,12 @@ func (a *app) providerColumns(c *ui.Context) int {
 
 func (a *app) sidebar(c *ui.Context) {
 	ui.Column(c).Width(a.sidebarWidth(c)).Shrink(0).Padding(24, 18, 20, 18).Gap(30).
-		Background(ui.RGBA(42, 43, 47, 0.82)).BorderColor(colLine).BorderEndWidth(1).Children(func() {
+		Background(colBgElevated).BorderColor(colLine).BorderEndWidth(1).Children(func() {
 		// 品牌
 		ui.Row(c).Gap(11).AlignItems(ui.Center).Padding(4, 8).Children(func() {
-			if a.icon != nil {
+			if !a.settings.LightTheme || a.icon == nil {
+				iconTile(c, "toolbox", 38, 9, colAccent, colPrimaryTxt)
+			} else {
 				ui.Image(c, a.icon).Size(38, 38)
 			}
 			ui.Column(c).Gap(3).Children(func() {
@@ -313,7 +304,7 @@ func (a *app) navItem(c *ui.Context, it sectionItem) {
 		bg, ic, lc = colAccentSoft, colAccentStr, colAccentStr
 	}
 	b := ui.Button(c.Key("nav-"+it.id), "").Label(it.label).
-		Height(42).Radius(11).Padding(0, 12).Justify(ui.Start).Background(bg)
+		Height(42).Radius(11).Padding(0, 12).Justify(ui.Start).Background(bg).Border(0, ui.Transparent)
 	b.Children(func() {
 		ui.Row(c).Gap(11).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon(it.icon)).FontSize(18).TextColor(ic)
@@ -363,36 +354,23 @@ func (a *app) content(c *ui.Context) {
 // ---------------- 功能中心 ----------------
 
 func (a *app) overviewSection(c *ui.Context) {
-	a.intro(c, "TOOLBOX", "功能中心", "启动器是主入口：按快捷键唤起后，应用、文件、截图、翻译都能直接输入执行。", func() {
-		pill(c, a.launcherHotkeyStatus(), colAccentSoft, colAccentStr)
-	})
+	ui.Text(c, "功能中心").FontSize(25).Bold()
 	a.launcherHero(c)
 	if !a.settings.HasCompletedOnboarding {
 		a.welcomeCard(c)
 	}
-	// 内置命令放在功能卡片上方：命令是启动器的固定入口，比逐个功能的开关更常看。
-	a.homeCommandsSection(c)
 	a.homeFeaturesGroup(c)
+	a.homeCommandsSection(c)
 }
 
 // launcherHero 是功能中心最上面的主卡：直接给出唤起方式与入口按钮。
 func (a *app) launcherHero(c *ui.Context) {
 	hotkey := a.settings.Hotkeys.Launcher
-	keyCap := "未设置快捷键"
-	if hotkey != "" {
-		keyCap = formatHotkey(hotkey)
-	}
-	ui.Row(c).Gap(20).AlignItems(ui.Center).Padding(24, 26).Radius(19).Background(colCard).
-		Border(1, ui.RGBA(245, 158, 11, 0.28)).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		iconTile(c, "launcher", 46, 13, colAccentSoft, colAccentStr)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Text(c, "启动器").FontSize(17).Bold()
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "任何时候按下").FontSize(12).TextColor(colTextMuted)
-				pill(c, keyCap, colBgSoft, colTextSoft)
-				ui.Text(c, "唤起搜索浮窗").FontSize(12).TextColor(colTextMuted)
-			})
-		})
+	ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(14, 18).Radius(14).Background(colAccentSoft).Children(func() {
+		iconTile(c, "launcher", 36, 10, colAccent, colPrimaryTxt)
+		ui.Text(c, "启动器").FontSize(16).Bold()
+		pill(c, a.launcherHotkeyStatus(), colBg, colTextSoft)
+		ui.Spacer(c)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			if hotkey == "" {
 				if secondaryBtn(c, "设置快捷键").Clicked() {
@@ -413,7 +391,7 @@ func (a *app) launcherHero(c *ui.Context) {
 // welcomeCard 只在首次启动时出现，说明主入口已经从主窗口换成了启动器。
 func (a *app) welcomeCard(c *ui.Context) {
 	ui.Row(c).Gap(20).AlignItems(ui.Center).Padding(22, 24).Radius(17).
-		Background(ui.RGBA(245, 158, 11, 0.08)).Border(1, ui.RGBA(245, 158, 11, 0.3)).Children(func() {
+		Background(colAccentSoft).Border(1, colLine).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
 			ui.Text(c, "先按一次快捷键试试").FontSize(15).Bold()
 			ui.Text(c, "唤起浮窗后输入应用名或文件名回车打开；输入「reindex」等命令词可以执行内置命令。").
@@ -431,17 +409,6 @@ func (a *app) welcomeCard(c *ui.Context) {
 
 // ---------------- 配置弹窗 ----------------
 
-// lightModal 画一个浅色弹框：主窗口固定深色，设置弹框再用深色就跟页面
-// 糊在一起，所以弹框单独走浅色主题，并临时把全局色板换成浅色，
-// 让和页面共用的按钮、权限条、Provider 卡片也跟着变浅。
-func lightModal(c *ui.Context, open *bool, body func()) {
-	restore := withLightPalette()
-	defer restore()
-	ui.Themed(c, sToolsLightTheme()).Children(func() {
-		ui.Modal(c, open, body)
-	})
-}
-
 // configModalView 渲染配置弹窗。目前只剩启动器快捷键一种：各功能的设置
 // 走 featureModalView 的功能弹框。
 func (a *app) configModalView(c *ui.Context) {
@@ -450,7 +417,7 @@ func (a *app) configModalView(c *ui.Context) {
 	}
 	kind := a.configModal
 	open := true
-	lightModal(c, &open, func() {
+	ui.Modal(c, &open, func() {
 		if kind == "launcher-hotkey" {
 			a.launcherHotkeyModal(c)
 		}
@@ -520,7 +487,7 @@ func (a *app) providerCard(c *ui.Context, i int) ui.Element {
 	p := &a.providers[i]
 	bc := colLine
 	if p.Enabled {
-		bc = ui.RGBA(245, 158, 11, 0.35)
+		bc = colAccent
 	}
 	return ui.Column(c).MinWidth(0).MinHeight(210).Padding(18).Radius(17).
 		Background(colCard).Border(1, bc).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
@@ -561,6 +528,27 @@ func (a *app) providerCard(c *ui.Context, i int) ui.Element {
 
 // ---------------- 设置 ----------------
 
+func (a *app) setLightTheme(light bool) {
+	if a.settings.LightTheme == light {
+		return
+	}
+	a.settings.LightTheme = light
+	if err := a.persist(); err != nil {
+		a.settings.LightTheme = !light
+		a.toast("保存外观失败：" + err.Error())
+		return
+	}
+	if a.launcher != nil {
+		a.launcher.refresh()
+	}
+	if a.trans != nil {
+		a.trans.refresh()
+	}
+	if a.compressor != nil && a.compressor.win != nil {
+		a.compressor.win.Invalidate()
+	}
+}
+
 func (a *app) settingsSection(c *ui.Context) {
 	ui.Column(c).Padding(20).Radius(17).Background(colCard).Border(1, colLine).
 		Shadow(0, 2, 12, 0, shadowCard).Children(func() {
@@ -569,6 +557,19 @@ func (a *app) settingsSection(c *ui.Context) {
 			ui.Column(c).Gap(3).Children(func() {
 				ui.Text(c, "应用行为").FontSize(16).Bold()
 				ui.Text(c, "关闭主窗口后应用仍驻留托盘。").FontSize(13).TextColor(colTextSoft)
+			})
+		})
+		ui.Row(c).AlignItems(ui.Center).Margin(0, 0, 16, 0).Children(func() {
+			ui.Text(c, "外观").FontSize(13).Grow(1)
+			ui.Row(c).Padding(3).Gap(3).Radius(10).Background(colBgSoft).Children(func() {
+				for i, label := range []string{"深色", "浅色"} {
+					light := i == 1
+					b := ui.Button(c.Key("appearance-"+label), label).Padding(0, 16).Height(30).Radius(8).Background(ui.Transparent).TextColor(colTextSoft)
+					if light == a.settings.LightTheme {
+						b.Background(colAccent).TextColor(colPrimaryTxt)
+					}
+					b.OnClick(func() { a.setLightTheme(light) })
+				}
 			})
 		})
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
@@ -588,7 +589,9 @@ func (a *app) settingsSection(c *ui.Context) {
 	// 更新 hero
 	ui.Row(c).Gap(20).AlignItems(ui.Center).Padding(24).Radius(19).Background(colCard).
 		Border(1, colLine).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		if a.icon != nil {
+		if !a.settings.LightTheme || a.icon == nil {
+			iconTile(c, "toolbox", 64, 16, colAccent, colPrimaryTxt)
+		} else {
 			ui.Image(c, a.icon).Size(64, 64)
 		}
 		ui.Column(c).Grow(1).Gap(4).Children(func() {
@@ -816,46 +819,29 @@ func pill(c *ui.Context, text string, bg, fg ui.Color) {
 	})
 }
 
-// primaryBtn 是弹框与页面共用的主按钮：深色实底（深色主题里近黑、
-// 浅色弹框里被调色板换成 colPrimaryTxt 的深灰 #18181a），白字。
-// 曾试过品牌琥珀底，视觉上太跳、盖过了内容，退回深色。
 func primaryBtn(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label).Background(colPrimaryTxt).TextColor(colText).
-		Bold().MinHeight(38).Radius(10).Padding(0, 16)
+	return ui.Button(c, label).Background(colAccent).TextColor(colPrimaryTxt).Bold().MinHeight(38).Radius(10).Padding(0, 16)
 }
 
-// btnStyle 是 secondaryBtn 的预设档位。secondaryBtn 有大量使用点，
-// 一处一处改太散；档位集中在这里，浅色弹框与深色页面共用一套语义。
-type btnStyle struct {
-	bg   ui.Color
-	fg   ui.Color
-	desc string
-}
+type btnStyle int
 
-// 按钮预设：默认灰底（中性动作）、确认（深色实底，同 primaryBtn 语义但
-// 用在次级动作上）、危险（红底，破坏性操作如取消录制）。
-// 深浅主题都走 col* 变量：浅色调色板会换成对应浅色档（见 withLightPalette）。
-var (
-	btnDefault = btnStyle{bg: colBgSoft, fg: colText, desc: "中性"}
-	btnConfirm = btnStyle{bg: colPrimaryTxt, fg: colText, desc: "确认"}
-	btnDanger  = btnStyle{bg: colDanger, fg: ui.Hex("#ffffff"), desc: "危险"}
+const (
+	btnConfirm btnStyle = iota
+	btnDanger
 )
 
-// secondaryBtn 是次级动作按钮，style 选预设色：
-//
-//	secondaryBtn(c, "添加文件夹")                    → 中性灰底
-//	secondaryBtn(c, "重新检测", btnConfirm)           → 深色实底
-//	secondaryBtn(c, "取消", btnDanger)                → 红底
-//
-// 不传 style 时默认中性档。不再使用只有边框+微透明底的样式：
-// 实底在深浅两种主题里都更清晰，也和 primaryBtn 拉开层次。
+// 在构建时取色，避免按钮预设一直保留启动时的主题。
 func secondaryBtn(c *ui.Context, label string, style ...btnStyle) ui.Element {
-	st := btnDefault
+	bg, fg := colBgSoft, colText
 	if len(style) > 0 {
-		st = style[0]
+		switch style[0] {
+		case btnConfirm:
+			bg, fg = colAccent, colPrimaryTxt
+		case btnDanger:
+			bg, fg = colDanger, colPrimaryTxt
+		}
 	}
-	return ui.Button(c, label).Background(st.bg).TextColor(st.fg).
-		Border(1, colLine).MinHeight(38).Radius(10).Padding(0, 16)
+	return ui.Button(c, label).Background(bg).TextColor(fg).Border(1, colLine).MinHeight(38).Radius(10).Padding(0, 16)
 }
 
 func ghostBtn(c *ui.Context, label string) ui.Element {

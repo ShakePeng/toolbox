@@ -46,6 +46,7 @@ var forkIcon = func() ui.ImageSource {
 
 // iconSVG 是以 currentColor 描边的轻量线性图标，风格对齐原 UiIcon。
 var iconSVG = map[string]string{
+	"toolbox":        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V4h8v3M2 13h20M9 11v4m6-4v4"/></svg>`,
 	"home":           `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>`,
 	"translate":      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9"/><path d="M8.5 5v-2"/><path d="M6 5c0 4 3 7 7 8"/><path d="M11 5c-.5 3-2 5-4 6.5"/><path d="M13 21l4-10 4 10"/><path d="M14.5 17h5"/></svg>`,
 	"screenshot":     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v14a2 2 0 0 0 2 2h12"/><path d="M3 7h14a2 2 0 0 1 2 2v12"/></svg>`,

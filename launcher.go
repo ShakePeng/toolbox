@@ -21,7 +21,7 @@ const (
 	// 原生 UI 没有内容自适应高度，这里按各区域的实际占位累加。
 	launcherHeaderHeight = 67
 	launcherFooterHeight = 37
-	launcherRowHeight    = 48
+	launcherRowHeight    = 52
 	launcherListPadding  = 16
 	launcherEmptyHeight  = 92
 	launcherNoticeHeight = 48
@@ -49,6 +49,9 @@ type launcherSession struct {
 
 	apps        []launcherAppEntry
 	appsLoaded  bool
+	appsUpdated time.Time
+	appsDirty   bool
+	appWatch    chan struct{}
 	appsLoading bool
 	appsErr     string
 
@@ -243,6 +246,7 @@ func (s *launcherSession) dispose() {
 		return
 	}
 	s.closed = true
+	s.stopAppWatch()
 	s.gen++
 	s.files = nil
 	s.projects = nil
@@ -732,10 +736,11 @@ func (s *launcherSession) view(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyEscape) && !s.input.Focused(c) {
 		s.hide()
 	}
-	ui.Themed(c, sToolsTheme()).Fill().Background(ui.Transparent).Children(func() {
+	defer s.app.usePalette()()
+	ui.Themed(c, s.app.windowTheme()).Fill().Background(ui.Transparent).Children(func() {
 		// 原生窗口负责圆角和阴影，这里只保留内容，不再重复画一圈圆角描边。
 		ui.Column(c).Fill().Radius(launcherCornerRadius).
-			Gradient(ui.Hex("#2b2c30"), ui.Hex("#202124"), 180).Children(func() {
+			Background(colBg).Children(func() {
 			s.header(c)
 			// 没有输入时只保留搜索框，不展示结果列表、命令提示和底部状态。
 			if strings.TrimSpace(s.query) != "" {
@@ -756,7 +761,7 @@ func (s *launcherSession) header(c *ui.Context) {
 		ui.Icon(c, icon("launcher")).FontSize(20).TextColor(colAccentStr)
 		// 用无边框输入框，避免外层面板和搜索框各画一圈边框形成“双边框”。
 		in := ui.TextInputBase(c.Key(fmt.Sprintf("launcher-input-%d", s.inputSeq)), &s.query).
-			Grow(1).Height(38).FontSize(15).
+			Grow(1).MinWidth(0).Height(38).FontSize(20).
 			Placeholder("搜索应用和文件…").
 			Bind(&s.input).
 			AutoFocus().
@@ -768,6 +773,9 @@ func (s *launcherSession) header(c *ui.Context) {
 			s.selected = 0
 			s.notice = ""
 			s.rebuildResults()
+		}
+		if len(s.results) > 0 && strings.TrimSpace(s.query) != "" {
+			ui.Text(c, fmt.Sprintf("%d 个结果", len(s.results))).FontSize(12).TextColor(colTextMuted)
 		}
 	})
 }
@@ -787,7 +795,7 @@ func (s *launcherSession) body(c *ui.Context) {
 		return
 	}
 	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Padding(8).Gap(2).Children(func() {
+		ui.Column(c).Padding(8).Children(func() {
 			for i := range s.results {
 				s.resultRow(c, i)
 			}
@@ -841,7 +849,7 @@ func (s *launcherSession) emptyHint() (string, string) {
 		return "未启用任何搜索源", "到主窗口的「启动」页勾选应用或文件。"
 	case strings.TrimSpace(s.query) == "" && !settings.LauncherSearchApps:
 		return "输入关键字搜索文件", "文件搜索覆盖桌面、下载、文档和主目录浅层。"
-	case settings.LauncherSearchApps && s.appsLoading:
+	case settings.LauncherSearchApps && s.appsLoading && !s.appsLoaded:
 		return "正在加载应用…", "首次加载需要一点时间。"
 	case settings.LauncherSearchFiles && (s.files == nil || s.files.building):
 		return "正在建立文件索引…", "索引完成后会自动刷新结果。"
@@ -860,22 +868,22 @@ func (s *launcherSession) emptyHint() (string, string) {
 
 func (s *launcherSession) resultRow(c *ui.Context, i int) {
 	item := s.results[i]
-	bg := ui.Transparent
+	bg, fg, tag := ui.Transparent, colText, colTextMuted
 	if i == s.selected {
 		// 选中态只用背景高亮，不再画一圈边框：整个浮窗只保留外层面板边框。
-		bg = colAccentSoft
+		bg, fg, tag = colAccentSoft, colAccentStr, colAccentStr
 	}
-	row := ui.Row(c.Key("launcher-row-"+item.path)).Padding(8, 10).Radius(10).
+	row := ui.Row(c.Key("launcher-row-"+item.path)).Height(launcherRowHeight).Padding(6, 14).Radius(10).
 		Gap(11).AlignItems(ui.Center).Background(bg)
 	row.Children(func() {
 		s.itemIcon(c, item)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, item.title).FontSize(13).Bold().MaxLines(1)
+			ui.Text(c, item.title).TextColor(fg).FontSize(14).Bold().MaxLines(1)
 			if item.subtitle != "" {
-				ui.Text(c, item.subtitle).FontSize(11).TextColor(colTextMuted).MaxLines(1)
+				ui.Text(c, item.subtitle).FontSize(12).TextColor(colTextMuted).MaxLines(1)
 			}
 		})
-		pill(c, item.kind.label(), colBgSoft, colTextSoft)
+		ui.Text(c, item.kind.label()).FontSize(12).TextColor(tag)
 	})
 	if row.Clicked() {
 		s.selected = i
@@ -932,22 +940,30 @@ func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
 }
 
 func (s *launcherSession) footer(c *ui.Context) {
-	ui.Row(c).MinHeight(36).Padding(8, 14).AlignItems(ui.Center).Gap(8).
+	ui.Row(c).Height(launcherFooterHeight).Background(colBgElevated).Padding(6, 18).AlignItems(ui.Center).Gap(8).
 		BorderWidth(1, 0, 0, 0).BorderColor(colLine).Children(func() {
-		hint := "↑↓ 选择 · ↵ 打开 · Esc 关闭"
+		action := "打开"
 		if src, _, ok := s.projectQuery(); ok {
-			hint = "↑↓ 选择 · ↵ 用 " + src.label + " 打开 · Esc 关闭"
+			action = "用 " + src.label + " 打开"
 		} else if s.selected < len(s.results) {
-			sel := s.results[s.selected]
-			if sel.kind == launcherKindCommand || sel.kind == launcherKindAction || sel.kind == launcherKindSearch {
-				hint = "↵ 执行 · Esc 关闭"
+			switch s.results[s.selected].kind {
+			case launcherKindCommand, launcherKindAction, launcherKindSearch:
+				action = "执行"
 			}
 		}
-		ui.Text(c, hint).FontSize(11).TextColor(colTextMuted).MaxLines(1)
-		ui.Spacer(c)
-		if status := s.statusLine(); status != "" {
-			ui.Text(c, status).FontSize(11).TextColor(colTextMuted).MaxLines(1)
+		key := func(text string) {
+			ui.Row(c).Height(22).Padding(0, 6).Center().Background(colBg).Radius(5).Border(1, colLine).Children(func() {
+				ui.Text(c, text).FontSize(12).TextColor(colTextSoft)
+			})
 		}
+		key("↑")
+		key("↓")
+		ui.Text(c, "选择").FontSize(12).TextColor(colTextMuted)
+		ui.Text(c, s.statusLine()).TextAlign(ui.Center).Grow(1).MinWidth(0).FontSize(11).TextColor(colTextMuted).MaxLines(1)
+		key("Esc")
+		ui.Text(c, "关闭").FontSize(12).TextColor(colTextMuted)
+		key("↵")
+		ui.Text(c, action).FontSize(12).TextColor(colTextSoft)
 	})
 }
 
@@ -961,7 +977,7 @@ func (s *launcherSession) statusLine() string {
 	var parts []string
 	if s.app.settings.LauncherSearchApps {
 		switch {
-		case s.appsLoading:
+		case s.appsLoading && !s.appsLoaded:
 			parts = append(parts, "应用加载中")
 		case s.appsErr != "":
 			parts = append(parts, "应用加载失败")
@@ -1017,7 +1033,7 @@ func (a *app) disposeLauncher() {
 	a.launcher = nil
 }
 
-// homeFeature 是功能中心两列卡片里的一项。status 只给没有配置项的卡片用
+// homeFeature 是功能中心卡片里的一项。status 只给没有配置项的卡片用
 // （应用搜索、文件搜索），把加载/索引状态常显在描述下一行。
 type homeFeature struct {
 	id, title, desc, status string
@@ -1025,105 +1041,107 @@ type homeFeature struct {
 	hasSettings             bool
 }
 
-// homeFeaturesGroup 是功能中心的功能与启动项卡片区：一行两张卡片，每张卡片
-// 只有标题、描述和右侧的齿轮 + 开关。配置内容不再内联展开，点齿轮开弹框，
-// 版面因此短一半，窗口窄时也只需要降列。
+// 窄窗口降为两列，给触发词和权限状态留出空间。
 func (a *app) homeFeaturesGroup(c *ui.Context) {
 	features := []homeFeature{
-		{id: "translate", title: "划词翻译", desc: "在任意应用选中文本按快捷键读取，也可翻译剪贴板。", on: &a.settings.TranslationEnabled, hasSettings: true},
-		{id: "screenshot", title: "截图标注", desc: "冻结整屏后框选，支持矩形、箭头、文字和马赛克。", on: &a.settings.ScreenshotEnabled, hasSettings: true},
-		{id: "image-compress", title: "图片压缩", desc: "批量压缩 PNG / JPEG / WebP，支持本地与 TinyPNG 云。", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
-		{id: "websearch", title: "网页搜索", desc: "输入触发词 + 空格，用配置的搜索引擎搜网页。", on: &a.settings.LauncherWebSearchEnabled, hasSettings: true},
+		{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
+		{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
+		{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
+		{id: "websearch", title: "网页搜索", desc: "用触发词切换搜索引擎", on: &a.settings.LauncherWebSearchEnabled, hasSettings: true},
 		{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
 		{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
-		{id: "vscode", title: "VS Code 快速打开", desc: "输入触发词 + 空格，快速打开项目", on: &a.settings.LauncherVSCodeEnabled, hasSettings: true},
-		{id: "trae", title: "Trae 快速打开", desc: "输入触发词 + 空格，快速打开项目", on: &a.settings.LauncherTraeEnabled, hasSettings: true},
-		{id: "fork", title: "Fork 快速打开", desc: "输入触发词 + 空格，用 Fork 打开 Git 仓库", on: &a.settings.LauncherForkEnabled, hasSettings: true},
+		{id: "vscode", title: "VS Code 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherVSCodeEnabled, hasSettings: true},
+		{id: "trae", title: "Trae 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherTraeEnabled, hasSettings: true},
+		{id: "fork", title: "Fork 快速打开", desc: "搜索并打开 Git 仓库", on: &a.settings.LauncherForkEnabled, hasSettings: true},
 	}
-	ui.Column(c).Gap(10).Children(func() {
-		for i := 0; i < len(features); i += 2 {
-			end := min(i+2, len(features))
-			ui.Row(c).Gap(10).AlignItems(ui.Stretch).Children(func() {
-				for j := i; j < end; j++ {
-					a.homeFeatureCard(c, features[j])
-				}
-				// 奇数项时补一个空块，最后一张卡片保持半宽、不会被拉满整行。
-				// 占位块必须复刻卡片的主轴基准：flex 布局把基准下限钳到
-				// padding+border，卡片自带 34px 基准而裸 Box 是 0，末行
-				// 卡片会多分得半个基准的宽度、比其他行长 17px。透明边框
-				// 不参与绘制，只贡献基准。
-				if end-i < 2 {
-					ui.Box(c).Padding(16).Border(1, ui.Color{}).Grow(1)
+	cols := 3
+	if a.contentWidth(c) < 720 {
+		cols = 2
+	}
+	ui.Column(c).Gap(12).Children(func() {
+		for i := 0; i < len(features); i += cols {
+			ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
+				for j := i; j < i+cols; j++ {
+					if j < len(features) {
+						a.homeFeatureCard(c, features[j])
+					} else {
+						// 占位与卡片保留相同的内边距和边框，确保末行等宽。
+						ui.Box(c).Padding(14).Border(1, ui.Transparent).Grow(1)
+					}
 				}
 			})
 		}
 	})
 }
 
-// homeFeatureCard 画一张功能卡片。整张卡片不可点击：开关负责启停，
-// 齿轮负责配置，两者分开避免点开关时误开弹框。
-// 有触发词或快捷键的功能在标题行外显一个带前缀的 pill（快捷键 ⌥D、触发词 tiny），
-// 用户不进设置就能看到唤起方式；图片压缩的触发词直接在 pill 处可编辑。
 func (a *app) homeFeatureCard(c *ui.Context, f homeFeature) {
-	// Basis(0) 与 Grow 配合按权重均分行宽（Grow 本身也会把 basis 置 0%），
-	// 但布局会把基准下限钳到 padding+border（见 homeFeaturesGroup 占位块注释）。
-	ui.Column(c.Key("home-feature-"+f.id)).Basis(0).Grow(1).MinWidth(0).Padding(16).Radius(12).
-		Background(colBg).Border(1, colLine).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("home-feature-"+f.id)).Basis(0).Grow(1).MinWidth(0).MinHeight(144).Padding(14).Gap(7).Radius(14).Background(colCard).Border(1, colLine).Children(func() {
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			if toolIcon := launcherToolIcons[f.id]; toolIcon != nil {
-				ui.Image(c, toolIcon).Size(28, 28)
+				ui.Image(c, toolIcon).Size(32, 32)
 			} else {
-				iconTile(c, homeFeatureIcon(f.id), 28, 8, colBgSoft, colTextSoft)
+				fg := colAccentStr
+				switch f.id {
+				case "screenshot":
+					fg = ui.Hex("#ffac86")
+					if a.settings.LightTheme {
+						fg = ui.Hex("#b64a1a")
+					}
+				case "image-compress":
+					fg = colSuccess
+				case "websearch":
+					fg = ui.Hex("#ffcf79")
+					if a.settings.LightTheme {
+						fg = ui.Hex("#966009")
+					}
+				}
+				iconTile(c, homeFeatureIcon(f.id), 32, 9, fg.Alpha(0.12), fg)
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, f.title).FontSize(13).Bold()
-					a.homeFeatureTriggerPill(c, f)
-					// 不开设置也能看到是否真的生效，避免开了开关却一直没配置。
-					if badge, tone := a.launcherSourceBadge(f.id); badge != "" {
-						badgeBg, badgeFg := colBgSoft, colTextMuted
-						switch tone {
-						case "warn":
-							badgeBg, badgeFg = colAccentSoft, colAccentStr
-						case "danger":
-							badgeBg, badgeFg = ui.RGBA(255, 107, 104, 0.14), colDanger
-						}
-						pill(c, badge, badgeBg, badgeFg)
-					}
+			ui.Spacer(c)
+			if f.hasSettings {
+				gear := ui.Button(c.Key("home-gear-"+f.id), "").Label(f.title+"设置").Tooltip("设置").
+					Size(30, 30).Padding(0).Radius(8).Background(colBgSoft).Border(1, colLine)
+				gear.Children(func() {
+					ui.Icon(c, icon("settings")).FontSize(15).TextColor(colTextMuted)
 				})
-				ui.Text(c, f.desc).FontSize(11).TextColor(colTextMuted).MaxLines(2)
-				if f.status != "" {
-					ui.Text(c, f.status).FontSize(11).TextColor(colTextMuted).MaxLines(2)
+				if gear.Clicked() {
+					a.openFeatureModal(f.id)
 				}
-			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if f.hasSettings {
-					gear := ui.Button(c.Key("home-gear-"+f.id), "").Label(f.title+"设置").Tooltip("设置").
-						Size(30, 30).Padding(0).Radius(8).Background(colBgSoft).Border(1, colLine)
-					gear.Children(func() {
-						ui.Icon(c, icon("settings")).FontSize(15).TextColor(colTextMuted)
-					})
-					if gear.Clicked() {
-						a.openFeatureModal(f.id)
-					}
+			}
+			if ui.Switch(c, f.on).Label(f.title + "开关").Changed() {
+				switch f.id {
+				case "translate", "screenshot":
+					a.afterFeatureChange(f.id)
+				case "image-compress":
+					a.afterImageCompressToggle()
+				case "vscode":
+					a.afterVSCodeToggle()
+				case "trae":
+					a.afterTraeToggle()
+				case "fork":
+					a.afterForkToggle()
+				default:
+					a.afterLauncherSourceChange()
 				}
-				if ui.Switch(c, f.on).Label(f.title + "开关").Changed() {
-					switch f.id {
-					case "translate", "screenshot":
-						a.afterFeatureChange(f.id)
-					case "image-compress":
-						a.afterImageCompressToggle()
-					case "vscode":
-						a.afterVSCodeToggle()
-					case "trae":
-						a.afterTraeToggle()
-					case "fork":
-						a.afterForkToggle()
-					default:
-						a.afterLauncherSourceChange()
-					}
+			}
+		})
+		ui.Text(c, f.title).FontSize(15).Bold()
+		ui.Text(c, f.desc).FontSize(12).TextColor(colTextMuted).MaxLines(2)
+		if f.status != "" {
+			ui.Text(c, f.status).FontSize(11).TextColor(colTextMuted).MaxLines(2)
+		}
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+			a.homeFeatureTriggerPill(c, f)
+			if badge, tone := a.launcherSourceBadge(f.id); badge != "" {
+				fg := colTextMuted
+				switch tone {
+				case "warn":
+					fg = colAccentStr
+				case "danger":
+					fg = colDanger
 				}
-			})
+				ui.Text(c, badge).FontSize(11).TextColor(fg)
+			}
 		})
 	})
 }
@@ -1145,7 +1163,7 @@ func homeFeatureIcon(id string) string {
 	return "app"
 }
 
-// homeFeatureTriggerPill 在功能卡片标题后外显唤起方式：有快捷键的显示
+// homeFeatureTriggerPill 在功能卡片底部外显唤起方式：有快捷键的显示
 // 「快捷键 ⌥D」，有触发词的显示「触发词 code」，用户不进设置就能看到
 // 怎么唤起。所有 pill 都是只读展示，编辑入口统一在设置弹框；网页搜索
 // 有多个引擎没有单一触发词，不外显。
@@ -1205,7 +1223,7 @@ func (a *app) featureModalView(c *ui.Context) {
 	}
 	id := a.featureModal
 	open := true
-	lightModal(c, &open, func() {
+	ui.Modal(c, &open, func() {
 		// 弹框加宽到 760：翻译设置里快捷键与目标语言并排、三张服务商
 		// 卡片一行放下（见 featureSettingsBody），内容不再依赖滚动。
 		ui.Column(c).Width(760).Gap(16).Padding(4).Children(func() {
@@ -1350,13 +1368,13 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 	}
 }
 
-// homeCommandsSection 是功能中心里「内置命令」的折叠小节，放在功能卡片上方：
+// homeCommandsSection 是功能中心里「内置命令」的折叠小节，放在功能卡片下方：
 // 默认收起，点标题行展开只读的命令说明，平时不占版面。
 func (a *app) homeCommandsSection(c *ui.Context) {
 	expanded := a.homeCommandsExpanded
 	bg, border := colCard, colLine
 	if expanded {
-		bg, border = ui.Hex("#26272b"), colLineStrong
+		bg, border = colCard, colLineStrong
 	}
 	ui.Column(c.Key("home-commands")).Radius(12).Background(bg).
 		Border(1, border).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
@@ -1591,7 +1609,7 @@ func (a *app) projectCommandRow(c *ui.Context, t projectTool) {
 		ui.Icon(c, icon(name)).FontSize(14).TextColor(color)
 		ui.Text(c, t.status).Grow(1).MinWidth(0).FontSize(12).
 			TextColor(color).MaxLines(2)
-		// 主动操作用确认档琥珀底，和状态提示里的中性灰拉开层次。
+		// 主动操作用主题强调色，和状态提示里的中性灰拉开层次。
 		if secondaryBtn(c, "重新检测", btnConfirm).Label(t.label + " 重新检测").Clicked() {
 			t.onRetry()
 		}
@@ -1901,7 +1919,7 @@ func (a *app) launcherAppStatus() string {
 	switch {
 	case s == nil:
 		return "应用：将在首次唤起时加载"
-	case s.appsLoading:
+	case s.appsLoading && !s.appsLoaded:
 		return "应用：正在加载…"
 	case s.appsErr != "":
 		return "应用：加载失败 · " + s.appsErr

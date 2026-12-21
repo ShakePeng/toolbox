@@ -35,6 +35,7 @@ type HotkeySettings struct {
 
 // Settings 是应用级设置，对应原 AppSettings。
 type Settings struct {
+	LightTheme          bool           `json:"lightTheme"`
 	SchemaVersion       int            `json:"schemaVersion"`
 	Hotkeys             HotkeySettings `json:"hotkeys"`
 	TranslationEnabled  bool           `json:"translationEnabled"`

@@ -972,7 +972,7 @@ func (s *captureSession) actionBtn(c *ui.Context, iconName, label string, accent
 	fg := ui.RGBA(220, 220, 225, 1)
 	if accent {
 		b.Background(colAccent)
-		fg = colKnob
+		fg = colPrimaryTxt
 	}
 	b.Children(func() {
 		ui.Icon(c, icon(iconName)).FontSize(16).TextColor(fg)

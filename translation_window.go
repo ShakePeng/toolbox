@@ -384,9 +384,10 @@ func (s *translationSession) view(c *ui.Context) {
 		}
 		s.hide()
 	}
-	ui.Themed(c, sToolsTheme()).Fill().Background(ui.Transparent).Children(func() {
+	defer s.app.usePalette()()
+	ui.Themed(c, s.app.windowTheme()).Fill().Background(ui.Transparent).Children(func() {
 		ui.Column(c).Fill().Radius(14).Border(1, colLineStrong).
-			Gradient(ui.Hex("#2b2c30"), ui.Hex("#202124"), 180).Children(func() {
+			Background(colBg).Children(func() {
 			s.header(c)
 			s.body(c)
 			s.footer(c)
@@ -444,7 +445,7 @@ func (s *translationSession) targetDropdown(c *ui.Context) {
 		return
 	}
 	ui.Column(c).Absolute().Top(48).Right(70).Width(112).Padding(4).Radius(10).
-		Background(ui.RGBA(45, 46, 50, 0.98)).Border(1, colLineStrong).
+		Background(colCard).Border(1, colLineStrong).
 		Shadow(0, 14, 34, 0, ui.RGBA(0, 0, 0, 0.34)).Gap(2).Children(func() {
 		for _, o := range targetLangOptions {
 			active := o.Code == s.pref
@@ -531,7 +532,7 @@ func (s *translationSession) editorSection(c *ui.Context) {
 
 func translateButton(c *ui.Context, label string) ui.Element {
 	b := ui.Button(c.Key("translation-"+label), "").Label(label).
-		Height(30).Radius(8).Padding(0, 11).Background(colText).Bold()
+		Height(30).Radius(8).Padding(0, 11).Background(colAccent).Bold()
 	b.TextColor(colPrimaryTxt)
 	b.Children(func() {
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {

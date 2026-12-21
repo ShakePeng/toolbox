@@ -25,12 +25,32 @@ type launcherIcon struct {
 // ensureApps 在后台枚举已安装应用。InstalledApps 会读磁盘，文档要求从独立
 // goroutine 调用，不能让首屏渲染等它。
 func (s *launcherSession) ensureApps() {
-	if s == nil || s.app == nil || !s.app.settings.LauncherSearchApps {
+	if s == nil || s.app == nil || s.win == nil || s.closed {
 		return
 	}
-	if s.appsLoaded || s.appsLoading || s.win == nil || s.closed {
+	if !s.app.settings.LauncherSearchApps {
+		s.stopAppWatch()
+		s.appsDirty = true
 		return
 	}
+	if s.appWatch == nil {
+		stop := make(chan struct{})
+		s.appWatch = stop
+		win := s.win
+		go watchApplications(applicationRoots(), stop, func() {
+			win.Update(func() {
+				if s.appWatch != stop || s.closed || s.app.quitting {
+					return
+				}
+				s.appsDirty = true
+				s.ensureApps()
+			})
+		})
+	}
+	if s.appsLoading || (s.appsLoaded && !s.appsDirty && time.Since(s.appsUpdated) < 10*time.Minute) {
+		return
+	}
+	s.appsDirty = false
 	s.appsLoading = true
 	win := s.win
 	gen := s.gen
@@ -45,18 +65,54 @@ func (s *launcherSession) ensureApps() {
 				return
 			}
 			s.appsLoading = false
+			if !s.app.settings.LauncherSearchApps {
+				return
+			}
+			// 枚举期间若又发生变化，补一次扫描，不让旧快照覆盖新安装结果。
+			if s.appsDirty {
+				s.ensureApps()
+				return
+			}
 			if err != nil {
+				s.appsDirty = true
 				s.appsErr = err.Error()
 				log.Printf("启动器枚举应用失败：%v", err)
 				return
 			}
 			s.appsErr = ""
-			s.appsLoaded = true
-			s.apps = entries
-			s.rebuildResults()
+			s.applyApps(entries)
 			s.app.refreshMain()
 		})
 	}()
+}
+
+func (s *launcherSession) applyApps(entries []launcherAppEntry) {
+	s.appsUpdated = time.Now()
+	s.appsLoaded = true
+	current := make(map[string]launcherAppEntry, len(entries))
+	for _, e := range entries {
+		current[e.app.Path] = e
+	}
+	for _, old := range s.apps {
+		if current[old.app.Path] != old {
+			delete(s.icons, old.app.Path)
+		}
+	}
+	s.apps = entries
+	var selected string
+	if s.selected >= 0 && s.selected < len(s.results) {
+		selected = s.results[s.selected].path
+	}
+	s.rebuildResults()
+	// 新应用插入列表时，保留用户正在操作的结果。
+	if selected != "" {
+		for i, item := range s.results {
+			if item.path == selected {
+				s.selected = i
+				break
+			}
+		}
+	}
 }
 
 // lookupSpotlightNames 允许测试注入，默认走 Spotlight（mdls）。
@@ -179,6 +235,7 @@ func (s *launcherSession) prefetchIcons(items []launcherItem) {
 }
 
 func (s *launcherSession) loadIcon(path string, gen int, win *mygo.Window) {
+	ic := s.icons[path]
 	sem := s.iconSem
 	go func() {
 		sem <- struct{}{}
@@ -191,8 +248,7 @@ func (s *launcherSession) loadIcon(path string, gen int, win *mygo.Window) {
 			if s.closed || s.app.quitting || s.gen != gen || s.win != win {
 				return
 			}
-			ic := s.icons[path]
-			if ic == nil {
+			if s.icons[path] != ic || ic == nil {
 				return
 			}
 			ic.loading = false

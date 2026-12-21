@@ -220,12 +220,7 @@ func (a *app) providerModal(c *ui.Context) {
 			})
 		})
 	}
-	// 从功能设置弹框里点开的供应商编辑要跟着走浅色，白底上不能再叠一层黑。
-	if a.featureModal != "" {
-		lightModal(c, &open, body)
-	} else {
-		ui.Modal(c, &open, body)
-	}
+	ui.Modal(c, &open, body)
 	if !open {
 		a.closeProvider()
 	}

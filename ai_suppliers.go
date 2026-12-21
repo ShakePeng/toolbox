@@ -220,7 +220,7 @@ func (a *app) aiSupplierCard(c *ui.Context, i int) {
 	s := &a.settings.AISuppliers[i]
 	bc := colLine
 	if s.Enabled {
-		bc = ui.RGBA(245, 158, 11, 0.35)
+		bc = colAccent
 	}
 	ui.Column(c).Key("ai-supplier-"+s.ID).Padding(16).Radius(15).Background(colCard).
 		Border(1, bc).Shadow(0, 2, 12, 0, shadowCard).Gap(12).Children(func() {

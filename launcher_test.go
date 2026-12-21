@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestLauncherViewRender(t *testing.T) {
 	if !tt.HasText("Visual Studio Code") || !tt.HasText("Code Runner") {
 		t.Fatalf("浮窗应显示应用结果，实际文本：%q", tt.Texts())
 	}
-	if !tt.HasText("↑↓ 选择 · ↵ 打开 · Esc 关闭") {
+	if !tt.HasText("↑") || !tt.HasText("↓") || !tt.HasText("↵") || !tt.HasText("打开") || !tt.HasText("Esc") || !tt.HasText("关闭") {
 		t.Errorf("底部应显示键盘提示，实际文本：%q", tt.Texts())
 	}
 }
@@ -106,7 +107,7 @@ func TestLauncherReindexCommand(t *testing.T) {
 	if !tt.HasText("重建索引") {
 		t.Errorf("浮窗应展示重建索引操作，实际文本：%q", tt.Texts())
 	}
-	if !tt.HasText("↵ 执行 · Esc 关闭") {
+	if !tt.HasText("↵") || !tt.HasText("执行") || !tt.HasText("Esc") || !tt.HasText("关闭") {
 		t.Errorf("底部应显示执行提示，实际文本：%q", tt.Texts())
 	}
 
@@ -123,7 +124,7 @@ func TestLauncherEmptyQueryOnlyShowsSearch(t *testing.T) {
 	if tt.HasText("Visual Studio Code") || tt.HasText("Code Runner") || tt.HasText("report.pdf") {
 		t.Errorf("空查询不应显示结果，实际文本：%q", tt.Texts())
 	}
-	if tt.HasText("↑↓ 选择 · ↵ 打开 · Esc 关闭") {
+	if tt.HasText("↵") || tt.HasText("Esc") {
 		t.Errorf("空查询不应显示底部状态，实际文本：%q", tt.Texts())
 	}
 	// 空查询只保留搜索框，不给命令提示。
@@ -516,5 +517,24 @@ func TestHomeCommandsSectionExpand(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("重新枚举已安装应用并重建文件索引") {
 		t.Error("收起后不应显示命令列表")
+	}
+}
+
+func TestLauncherLastResultFits(t *testing.T) {
+	s, _, _ := newTestLauncherSession()
+	s.query = "report"
+	for i := 0; i < launcherMaxResults; i++ {
+		name := fmt.Sprintf("report-%d.pdf", i)
+		s.results = append(s.results, launcherItem{kind: launcherKindFile, title: name, path: "/Documents/" + name, subtitle: "/Documents/" + name})
+	}
+	s.selected = launcherMaxResults - 1
+	tt := ui.NewTester(s.view, launcherWidth, s.desiredHeight())
+	for _, light := range []bool{false, true} {
+		s.app.settings.LightTheme = light
+		tt.Frame()
+		r, ok := tt.Find(s.results[s.selected].subtitle)
+		if !ok || r.Y+r.H > float32(s.desiredHeight()-launcherFooterHeight) {
+			t.Fatalf("最后一条结果未完整显示，浅色 %v，位置 %v", light, r)
+		}
 	}
 }

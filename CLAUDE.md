@@ -83,7 +83,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 | 启动器浮窗 | 无边框、透明、置顶、失焦自动隐藏、屏幕上部居中 | 全局复用一个 `launcherSession`，关闭插件时 `dispose` |
 | 图片压缩窗口 | 普通原生窗口、可拖动、关闭只隐藏 | 全局复用一个 `imageCompressSession`，退出时取消任务 |
 
-`app` 持有 `capture`、`pins`、`trans`、`launcher`、`compressor` 五个引用；退出/关闭路径要保证引用被清理，否则下次无法重新打开。独立窗口不会自动继承主窗口主题，必须显式包 `ui.Themed`；功能中心使用 `sToolsTheme()`，图片压缩工作台使用浅色 `imageCompressTheme()`。
+`app` 持有 `capture`、`pins`、`trans`、`launcher`、`compressor` 五个引用；退出/关闭路径要保证引用被清理，否则下次无法重新打开。独立窗口不会自动继承主窗口主题，必须显式包 `ui.Themed`。主窗口、启动器、翻译和图片压缩在构建时用 `defer a.usePalette()()` 限定色板作用域，再应用 `a.windowTheme()`。
 
 ### UI 构建规则（最关键）
 
@@ -97,13 +97,13 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 只取 `overview | ai | settings`，`visibleSections` 恒返回三项（功能中心、AI供应商、设置）；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
 
-功能中心（`overviewSection`）自上而下是：`intro` 标题 + `launcherHero` 主卡（显示启动器快捷键与「打开启动器」）；未完成的首次引导插一张 `welcomeCard`；`homeCommandsSection` 是内置命令的折叠小节；`homeFeaturesGroup` 是九张功能卡片。内置命令放在功能卡片上方，因为它是启动器的固定入口，比逐个功能的开关更常看。
+功能中心（`overviewSection`）依次展示标题、启动器快捷键与打开按钮（`launcherHero`）、首次引导（`welcomeCard`）、九张功能卡片（`homeFeaturesGroup`）和可折叠的内置命令（`homeCommandsSection`）。
 
-`homeFeaturesGroup` 一行两张卡片（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、文件搜索、VS Code、Trae、Fork；奇数项用 `ui.Box().Basis(0).Grow(1)` 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、两列 Provider 网格和「翻译剪贴板」；截图是快捷键、权限条和「立即截图」；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索、文件搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus` / `launcherFileStatus`）常显在描述下面一行小字。
+`homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、文件搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、两列 Provider 网格和「翻译剪贴板」；截图是快捷键、权限条和「立即截图」；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索、文件搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus` / `launcherFileStatus`）常显在描述下面一行小字。
 
 功能中心没有 AI 供应商和应用与更新卡片（入口分别是侧栏和设置页）。配置弹窗只剩启动器快捷键一种，由 `app.configModal`（空 | `launcher-hotkey`）驱动，`openConfigModal` 统一入口；功能设置弹框由 `app.featureModal`（空 | 功能 id）驱动，`openFeatureModal(id)` 是统一入口（翻译浮窗的「打开设置」走这里）。弹框都挂在根视图、内容区之外，并且**渲染顺序即层级**：`featureModalView` 必须排在 `providerModal` 前面，否则从翻译设置里打开的供应商编辑弹框会被压在下层点不到。
 
-响应式规则：窗口宽 `<980` 视为紧凑（侧栏 196、内边距 24），内容宽度封顶 1120；Provider 卡片在 660/430 阈值下降为 3/2/1 列。主题固定深色暖琥珀（`theme.go`），不跟随系统明暗。**弹框例外**：主窗口是深色，设置弹框再用深色就和页面糊在一起，所以 `lightModal` 把弹框（`featureModalView`、启动器快捷键弹窗，以及在功能弹框里打开的供应商编辑弹框）渲染进 `sToolsLightTheme()` 的浅色主题，并用 `withLightPalette()` 在构建这段子树时临时把 `colText` / `colBg` / `colLine` 等全局色板换成浅色值（构建完立刻恢复，`defer` 执行，不影响主窗口）。和页面共用的 `primaryBtn`、`permissionStrip`、`providerCard` 因此不用写两套。新增深色页面内的组件时如果只在弹框里出现，记得用 `col*` 变量取色而不要硬编码深色值。
+响应式规则：窗口宽 `<980` 视为紧凑（侧栏 188、内边距 24），内容宽度封顶 1120；Provider 卡片在 660/430 阈值下降为 3/2/1 列。主题在「设置 → 外观」切换，`Settings.LightTheme` 默认关闭。设置弹框继承当前窗口主题，组件统一使用 `theme.go` 的色板。截图蒙层保留独立深色主题。
 
 ### 状态与配置
 
@@ -164,7 +164,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - 复用一个置顶浮窗（宽 640，高度 67–540 自适应）：空查询只显示搜索框，有结果时按行数增高，最多 8 行；`desiredHeight` 与 `view` 必须同步改，否则结果行会被裁掉。高度调整走 `fitHeight` 的「立即 / 合并」两路（`planHeight` 决策）：窗口不可见、首次应用、空查询↔展开结果区切换立即生效，输入过程中行数变化合并到停顿 120ms 之后，且 `SetBounds` 只能在 `win.Update` 里执行——在帧构建路径里同步改尺寸会让本帧画出的旧高度位图被 CA 拉伸一帧，看起来就是整窗闪一下。`show` 重置查询、聚焦无边框的 `TextInputBase`；`OnTextKey` 处理 `↑/↓/Enter/Esc`。`ui.TextKey` 只在回调期间有效，**不能保存**。焦点离开输入框后，根视图用 `c.Shortcut(0, ui.KeyEscape)` 兜底关闭。
 - 失焦自动隐藏；刚 `Show` 的 150ms 内忽略失焦；因失焦隐藏后的 250ms 内吞掉一次 toggle，避免快捷键先触发失焦、回调又把窗口弹回来。
 - Windows 11 会给 `Panel` 圆角窗口描一圈 DWM 边框；UI 若再画 `Border` 就会看到两条平行边框。`hideNativeWindowBorder`（`launcher_border_windows.go`）用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` 去掉原生描边，创建窗口和 `Show` 后各调用一次。翻译浮窗使用同一处理。
-- 应用列表由 `Shell.InstalledApps()` 在后台 goroutine 枚举；文件索引在首次唤起时后台构建。两者都通过 `win.Update` 回主线程，并用 `gen` 丢弃重建前的旧结果。
+- 应用列表由 `Shell.InstalledApps()` 在后台 goroutine 枚举；应用目录事件合并 1 秒后单独刷新应用列表，距上次成功枚举满 10 分钟后唤起时复查。自动刷新不递增 `gen`。文件索引在首次唤起时后台构建。两者都通过 `win.Update` 回主线程，并用 `gen` 丢弃重建前的旧结果。
 - 文件索引（`launcher_index.go`）只扫桌面、下载、文档（深度 4）和主目录浅层（深度 1），跳过隐藏项、系统/缓存/构建目录、`.app` 等包目录和临时文件；符号链接不跟随。总计上限 5000 条、单根 2500 条。
 - 真实应用图标通过 `Shell.FileIcon` 加载；它内部会切主线程，所以只能在事件路径（`prefetchIcons`）按当前结果最多 8 个、并发 3 加载。`view()` 只查缓存，绝不能在渲染路径调用 `FileIcon`。
 - 搜索评分在 `launcher_search.go`：多词 AND，前缀 > 词首 > 子串；空查询只列应用。搜索源只在功能中心的启动项卡片切换，切换后立即 `persist()`，并通过 `sourcesChanged()` 同步已打开的浮窗。

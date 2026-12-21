@@ -25,27 +25,6 @@ const (
 	tinyError      = "error"
 )
 
-// 图片压缩是独立工具窗口，沿用参考工具的浅色工作台，而不是功能中心的深色设置页。
-var (
-	tinyBg         = ui.Hex("#f3f6fa")
-	tinySurface    = ui.Hex("#ffffff")
-	tinySoft       = ui.Hex("#f8fafc")
-	tinyHover      = ui.Hex("#f1f5f9")
-	tinyLine       = ui.Hex("#e2e8f0")
-	tinyLineStrong = ui.Hex("#cbd5e1")
-	tinyText       = ui.Hex("#0f172a")
-	tinyTextSoft   = ui.Hex("#475569")
-	tinyTextMuted  = ui.Hex("#64748b")
-	tinyAccent     = ui.Hex("#0891b2")
-	tinyAccentStr  = ui.Hex("#0e7490")
-	tinyAccentSoft = ui.Hex("#ecfeff")
-	// tinyAccentLine 是淡青描边，只用来框住淡青底的提示条，比正文强调色轻一档，
-	// 不要拿它画控件边框，否则和青色文字凑成两套青色。
-	tinyAccentLine = ui.Hex("#a5f3fc")
-	tinyDanger     = ui.Hex("#dc2626")
-	tinySuccess    = ui.Hex("#059669")
-)
-
 // 尺寸按 8 点栅格：间距只取 4/8/16/24，按钮高度统一，避免各处随手写
 // 9、13 这类数值把窗口撑散、同一行按钮高低不齐。
 const (
@@ -55,52 +34,27 @@ const (
 	tinyBtnPadX   = 12
 )
 
-func imageCompressTheme() *ui.Theme {
-	t := ui.LightTheme()
-	t.Background = tinyBg
-	t.Surface = tinySoft
-	t.SurfaceHover = tinyHover
-	t.SurfacePressed = tinyLine
-	t.Border = tinyLine
-	t.Text = tinyText
-	t.TextMuted = tinyTextMuted
-	t.Accent = tinyAccent
-	t.InactiveAccent = tinyAccent
-	t.AccentHover = tinyAccentStr
-	t.AccentPressed = tinyAccentStr
-	t.AccentText = tinySurface
-	t.Danger = tinyDanger
-	t.Success = tinySuccess
-	t.Selection = ui.RGBA(8, 145, 178, 0.22)
-	t.Focus = tinyAccent
-	t.Radius = 9
-	return t
-}
-
-// 标题栏和队列里的按钮只有三档配色，几何参数完全一致（高 32、圆角 8、水平内边距 12）：
-// 主操作青实底、次要操作白底描边、危险操作只把文字换成红色且同样描边。
-// 混进无描边的 ghost 样式或第四种颜色，一行按钮就会看起来各属于不同控件。
 func tinyPrimaryBtn(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label).Background(tinyAccent).TextColor(tinySurface).Bold().
+	return ui.Button(c, label).Background(colAccent).TextColor(colPrimaryTxt).Bold().
 		MinHeight(tinyBtnHeight).Radius(tinyBtnRadius).Padding(0, tinyBtnPadX)
 }
 
 func tinySecondaryBtn(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label).Background(tinySurface).TextColor(tinyTextSoft).
-		Border(1, tinyLine).MinHeight(tinyBtnHeight).Radius(tinyBtnRadius).Padding(0, tinyBtnPadX)
+	return ui.Button(c, label).Background(colBg).TextColor(colTextSoft).
+		Border(1, colLine).MinHeight(tinyBtnHeight).Radius(tinyBtnRadius).Padding(0, tinyBtnPadX)
 }
 
 // tinyDangerBtn 是「清空队列」这类不可撤销的次要操作：形状和次要按钮一致，
 // 只把文字和描边换成危险色，避免在白色面板上出现一枝没有边界的红字。
 func tinyDangerBtn(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label).Background(tinySurface).TextColor(tinyDanger).
-		Border(1, tinyLineStrong).MinHeight(tinyBtnHeight).Radius(tinyBtnRadius).Padding(0, tinyBtnPadX)
+	return ui.Button(c, label).Background(colBg).TextColor(colDanger).
+		Border(1, colLineStrong).MinHeight(tinyBtnHeight).Radius(tinyBtnRadius).Padding(0, tinyBtnPadX)
 }
 
 // tinyGhostBtn 与另两个按钮同高同内边距，只是没有底色和描边，
 // 只用在设置弹框里「移除 Key」这种行内文字动作；标题栏里不要用。
 func tinyGhostBtn(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label).Background(ui.Transparent).TextColor(tinyTextMuted).
+	return ui.Button(c, label).Background(ui.Transparent).TextColor(colTextMuted).
 		MinHeight(tinyBtnHeight).Radius(tinyBtnRadius).Padding(0, tinyBtnPadX)
 }
 
@@ -896,14 +850,15 @@ func (s *imageCompressSession) saveTinyPNGKey() {
 // ---------------- 界面 ----------------
 
 func (s *imageCompressSession) view(c *ui.Context) {
-	ui.Themed(c, imageCompressTheme()).Fill().Background(tinyBg).Children(func() {
-		ui.Column(c).Fill().Background(tinyBg).Children(func() {
+	defer s.app.usePalette()()
+	ui.Themed(c, s.app.windowTheme()).Fill().Background(colBgElevated).Children(func() {
+		ui.Column(c).Fill().Background(colBgElevated).Children(func() {
 			s.header(c)
 			if s.notice != "" {
 				ui.Row(c).Margin(tinyGap, 24, 0, 24).Padding(tinyGap, 12).Radius(8).Gap(tinyGap).
-					Background(tinyAccentSoft).Border(1, tinyAccentLine).Children(func() {
-					ui.Icon(c, icon("alert")).FontSize(15).TextColor(tinyAccentStr)
-					ui.Text(c, s.notice).FontSize(11).TextColor(tinyAccentStr)
+					Background(colAccentSoft).Border(1, colLineStrong).Children(func() {
+					ui.Icon(c, icon("alert")).FontSize(15).TextColor(colAccentStr)
+					ui.Text(c, s.notice).FontSize(11).TextColor(colAccentStr)
 				})
 			}
 			s.toolView(c)
@@ -922,17 +877,17 @@ func (s *imageCompressSession) openSettings() {
 
 func (s *imageCompressSession) header(c *ui.Context) {
 	ui.Row(c).Height(84).Padding(0, 24).Gap(tinyGap).AlignItems(ui.Center).DragWindow().Children(func() {
-		iconTile(c, "image-compress", 40, 10, tinyText, tinySurface)
+		iconTile(c, "image-compress", 40, 10, colText, colBg)
 		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			ui.Text(c, "图片压缩").FontSize(18).Bold().TextColor(tinyText)
-			ui.Text(c, "批量压缩 PNG、JPEG 和 WebP，完成后可单张或打包下载").FontSize(11).TextColor(tinyTextMuted)
+			ui.Text(c, "图片压缩").FontSize(18).Bold().TextColor(colText)
+			ui.Text(c, "批量压缩 PNG、JPEG 和 WebP，完成后可单张或打包下载").FontSize(11).TextColor(colTextMuted)
 		})
 		// 额度放在切换按钮左边：云模式是主用引擎，写在按钮上会把按钮撑宽，
 		// 也让两个引擎按钮宽度不一致。本地模式下用不到云端额度，不显示。
 		if remaining, ok := tinyPNGQuota(s.app.settings.ImageCompress.TinyPNGKeys); ok && s.app.settings.ImageCompress.Engine == "tinypng" {
-			label, color := fmt.Sprintf("本月剩余 %d 次", remaining), tinyTextMuted
+			label, color := fmt.Sprintf("本月剩余 %d 次", remaining), colTextMuted
 			if remaining == 0 {
-				label, color = "本月额度已用完", tinyDanger
+				label, color = "本月额度已用完", colDanger
 			}
 			ui.Text(c, label).FontSize(11).TextColor(color)
 		}
@@ -940,9 +895,9 @@ func (s *imageCompressSession) header(c *ui.Context) {
 		s.engineButton(c, "local", "本地压缩")
 		// 设置入口只显示齿轮图标；文字保留为无障碍名和 Tooltip，不占按钮宽度。
 		settings := ui.Button(c.Key("tiny-settings"), "").Label("压缩设置").Tooltip("压缩设置").
-			Size(tinyBtnHeight, tinyBtnHeight).Padding(0).Radius(tinyBtnRadius).Background(tinySurface).Border(1, tinyLine)
+			Size(tinyBtnHeight, tinyBtnHeight).Padding(0).Radius(tinyBtnRadius).Background(colBg).Border(1, colLine)
 		settings.Children(func() {
-			ui.Icon(c, icon("settings")).FontSize(16).TextColor(tinyTextMuted)
+			ui.Icon(c, icon("settings")).FontSize(16).TextColor(colTextMuted)
 		})
 		if settings.Clicked() {
 			s.openSettings()
@@ -958,10 +913,10 @@ func (s *imageCompressSession) toolView(c *ui.Context) {
 
 func (s *imageCompressSession) engineButton(c *ui.Context, engine, label string) {
 	button := ui.Button(c.Key("tiny-engine-"+engine), label).Height(tinyBtnHeight).Padding(0, tinyBtnPadX).Radius(tinyBtnRadius).
-		Background(tinySurface).TextColor(tinyTextMuted).Border(1, tinyLine)
+		Background(colBg).TextColor(colTextMuted).Border(1, colLine)
 	if s.app.settings.ImageCompress.Engine == engine {
 		// 选中态和主按钮共用同一支青：#67e8f9 那种亮青画在淡青底上会显得发荧光。
-		button.Background(tinyAccentSoft).TextColor(tinyAccentStr).Border(1, tinyAccent).Bold()
+		button.Background(colAccentSoft).TextColor(colAccentStr).Border(1, colAccent).Bold()
 	}
 	if button.Clicked() {
 		s.setEngine(engine)
@@ -983,23 +938,23 @@ func (s *imageCompressSession) queueView(c *ui.Context) {
 	}
 	// 整块队列就是拖放区：从文件管理器拖进来直接入队，不再单独占一块拖放面板。
 	panel := ui.Column(c).Margin(tinyGap, 24, 24, 24).Grow(1).MinHeight(0).Radius(12).
-		Background(tinySurface).Border(1, tinyLine)
+		Background(colBg).Border(1, colLine)
 	if files := panel.DroppedFiles(); files != nil {
 		// DroppedFiles 会消费本次原生拖放事件；添加只入队，不会未经确认上传云端。
 		s.addPaths(files)
 	}
 	dragOver := panel.FileDragOver()
 	if dragOver {
-		panel.Border(2, tinyAccent).Background(tinyAccentSoft)
+		panel.Border(2, colAccent).Background(colAccentSoft)
 	}
 	panel.Children(func() {
 		ui.Row(c).Height(48).Padding(0, 16).Gap(tinyGap).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(tinyLine).Children(func() {
-			ui.Text(c, "压缩队列").FontSize(14).Bold().TextColor(tinyText)
-			ui.Text(c, fmt.Sprintf("%d 项", len(s.items))).FontSize(11).TextColor(tinyTextMuted)
+			BorderWidth(0, 0, 1, 0).BorderColor(colLine).Children(func() {
+			ui.Text(c, "压缩队列").FontSize(14).Bold().TextColor(colText)
+			ui.Text(c, fmt.Sprintf("%d 项", len(s.items))).FontSize(11).TextColor(colTextMuted)
 			ui.Spacer(c)
 			if pending > 0 && !s.running {
-				ui.Text(c, fmt.Sprintf("%d 张等待压缩", pending)).FontSize(11).TextColor(tinyAccentStr)
+				ui.Text(c, fmt.Sprintf("%d 张等待压缩", pending)).FontSize(11).TextColor(colAccentStr)
 			}
 			zipLabel := fmt.Sprintf("打包下载选中（%d）", selected)
 			if s.zipping {
@@ -1029,11 +984,11 @@ func (s *imageCompressSession) queueView(c *ui.Context) {
 		})
 		if len(s.items) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(tinyGap).Children(func() {
-				ui.Box(c).Size(36, 36).Center().Radius(10).Background(tinyAccentSoft).Children(func() {
-					ui.Icon(c, icon("upload")).FontSize(18).TextColor(tinyAccent)
+				ui.Box(c).Size(36, 36).Center().Radius(10).Background(colAccentSoft).Children(func() {
+					ui.Icon(c, icon("upload")).FontSize(18).TextColor(colAccent)
 				})
-				ui.Text(c, "把图片拖到这里").FontSize(13).Bold().TextColor(tinyText)
-				ui.Text(c, "支持 PNG / JPEG / WebP，可批量拖入或点「选择图片」").FontSize(11).TextColor(tinyTextMuted)
+				ui.Text(c, "把图片拖到这里").FontSize(13).Bold().TextColor(colText)
+				ui.Text(c, "支持 PNG / JPEG / WebP，可批量拖入或点「选择图片」").FontSize(11).TextColor(colTextMuted)
 			})
 			return
 		}
@@ -1056,8 +1011,8 @@ func (s *imageCompressSession) queueView(c *ui.Context) {
 			})
 		})
 		ui.Row(c).Height(32).Padding(0, 16).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(tinyLine).Children(func() {
-			ui.Text(c, fmt.Sprintf("已完成 %d/%d · 已选 %d", done, len(s.items), selected)).FontSize(10).TextColor(tinyTextMuted)
+			BorderWidth(1, 0, 0, 0).BorderColor(colLine).Children(func() {
+			ui.Text(c, fmt.Sprintf("已完成 %d/%d · 已选 %d", done, len(s.items), selected)).FontSize(10).TextColor(colTextMuted)
 		})
 	})
 }
@@ -1067,12 +1022,12 @@ func (s *imageCompressSession) queueView(c *ui.Context) {
 func tinyIconBtn(c *ui.Context, key, iconName, label string, primary bool) ui.Element {
 	btn := ui.Button(c.Key(key), "").Label(label).Tooltip(label).
 		Size(tinyBtnHeight, tinyBtnHeight).Padding(0).Radius(tinyBtnRadius)
-	color := tinyTextMuted
+	color := colTextMuted
 	if primary {
-		btn = btn.Background(tinyAccent).Border(1, tinyAccent)
-		color = tinySurface
+		btn = btn.Background(colAccent).Border(1, colAccent)
+		color = colPrimaryTxt
 	} else {
-		btn = btn.Background(tinySurface).Border(1, tinyLine)
+		btn = btn.Background(colBg).Border(1, colLine)
 	}
 	h := btn
 	h.Children(func() {
@@ -1085,7 +1040,7 @@ func tinyIconBtn(c *ui.Context, key, iconName, label string, primary bool) ui.El
 // 按钮不再单独占一行，卡片高度只由内容决定。
 func (s *imageCompressSession) itemCard(c *ui.Context, item *imageCompressItem) {
 	ui.Row(c.Key(fmt.Sprintf("tiny-item-%d", item.ID))).Grow(1).MinWidth(0).
-		Padding(tinyGap, 12).Radius(8).Background(tinySoft).Border(1, tinyLine).
+		Padding(tinyGap, 12).Radius(8).Background(colCard).Border(1, colLine).
 		Gap(tinyGap).AlignItems(ui.Center).Children(func() {
 		if item.Status == tinyDone {
 			ui.Checkbox(c, &item.Selected, "")
@@ -1093,16 +1048,16 @@ func (s *imageCompressSession) itemCard(c *ui.Context, item *imageCompressItem) 
 		if item.Thumb != nil {
 			ui.Image(c, item.Thumb).Size(40, 40)
 		} else {
-			ui.Box(c).Size(40, 40).Center().Radius(8).Background(tinySurface).Border(1, tinyLine).Children(func() {
+			ui.Box(c).Size(40, 40).Center().Radius(8).Background(colBg).Border(1, colLine).Children(func() {
 				if item.Status == tinyProcessing {
 					ui.Spinner(c)
 				} else {
-					ui.Icon(c, icon("file")).FontSize(16).TextColor(tinyTextMuted)
+					ui.Icon(c, icon("file")).FontSize(16).TextColor(colTextMuted)
 				}
 			})
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, filepath.Base(item.SourcePath)).FontSize(12).Bold().TextColor(tinyText).MaxLines(1)
+			ui.Text(c, filepath.Base(item.SourcePath)).FontSize(12).Bold().TextColor(colText).MaxLines(1)
 			detail := fmt.Sprintf("%s · %s", strings.ToUpper(item.Format), formatByteSize(item.OriginalSize))
 			if item.Status == tinyDone {
 				// 编码结果不比原图小时我们保留原字节，这时显示「减少 0%」会让人以为没生效。
@@ -1116,23 +1071,23 @@ func (s *imageCompressSession) itemCard(c *ui.Context, item *imageCompressItem) 
 					detail += fmt.Sprintf(" · %d×%d", item.Width, item.Height)
 				}
 			}
-			ui.Text(c, detail).FontSize(11).TextColor(tinyTextMuted).MaxLines(1)
+			ui.Text(c, detail).FontSize(11).TextColor(colTextMuted).MaxLines(1)
 			// 每种状态都保留一行状态文字，卡片高度才不会因为压缩完成而缩一截。
 			switch item.Status {
 			case tinyPending:
-				ui.Text(c, "等待压缩").FontSize(10).TextColor(tinyTextMuted)
+				ui.Text(c, "等待压缩").FontSize(10).TextColor(colTextMuted)
 			case tinyDone:
-				ui.Text(c, "已完成").FontSize(10).TextColor(tinySuccess)
+				ui.Text(c, "已完成").FontSize(10).TextColor(colSuccess)
 			case tinyProcessing:
-				ui.Text(c, "正在压缩…").FontSize(10).TextColor(tinyAccentStr)
+				ui.Text(c, "正在压缩…").FontSize(10).TextColor(colAccentStr)
 			case tinyError:
-				ui.Text(c, item.Err).FontSize(10).TextColor(tinyDanger).MaxLines(2)
+				ui.Text(c, item.Err).FontSize(10).TextColor(colDanger).MaxLines(2)
 			}
 		})
 		ui.Row(c).Gap(tinyGap).AlignItems(ui.Center).Children(func() {
 			k := func(name string) string { return fmt.Sprintf("tiny-item-%d-%s", item.ID, name) }
 			if item.Saving {
-				ui.Text(c, "保存中…").FontSize(10).TextColor(tinyTextMuted)
+				ui.Text(c, "保存中…").FontSize(10).TextColor(colTextMuted)
 				return
 			}
 			switch item.Status {
@@ -1169,8 +1124,8 @@ func (s *imageCompressSession) settingsModal(c *ui.Context) {
 	ui.Column(c).Width(620).Gap(16).Padding(4).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Gap(4).Children(func() {
-				ui.Text(c, "压缩设置").FontSize(21).Bold().TextColor(tinyText)
-				ui.Text(c, "参数保存在本机，并应用于之后开始的任务").FontSize(11).TextColor(tinyTextMuted)
+				ui.Text(c, "压缩设置").FontSize(21).Bold().TextColor(colText)
+				ui.Text(c, "参数保存在本机，并应用于之后开始的任务").FontSize(11).TextColor(colTextMuted)
 			})
 			// 图标按钮统一走 tinyIconBtn：Button 默认内边距会把图标挤偏，必须自己清零。
 			if tinyIconBtn(c, "tiny-settings-close", "close", "关闭", false).Clicked() {
@@ -1184,12 +1139,12 @@ func (s *imageCompressSession) settingsModal(c *ui.Context) {
 // settingsView 是压缩设置弹框的全部内容，本地参数、Key 都放在同一张卡片里，
 // 避免为一段参数再拆一张子卡片。
 func (s *imageCompressSession) settingsView(c *ui.Context) {
-	ui.Column(c).Padding(16).Gap(16).Radius(12).Background(tinySurface).Border(1, tinyLine).Children(func() {
+	ui.Column(c).Padding(16).Gap(16).Radius(12).Background(colBg).Border(1, colLine).Children(func() {
 		ui.Row(c).Gap(tinyGap).Children(func() {
 			s.engineButton(c, "local", "本地压缩（默认）")
 			s.engineButton(c, "tinypng", "TinyPNG 云")
 		})
-		ui.Text(c, "本地模式完全离线；TinyPNG 模式会将图片上传到第三方服务。").FontSize(11).TextColor(tinyTextMuted)
+		ui.Text(c, "本地模式完全离线；TinyPNG 模式会将图片上传到第三方服务。").FontSize(11).TextColor(colTextMuted)
 		if s.app.settings.ImageCompress.Engine == "tinypng" {
 			s.tinyPNGSettings(c)
 			return
@@ -1207,18 +1162,18 @@ func (s *imageCompressSession) settingsView(c *ui.Context) {
 			_ = s.app.persist()
 		}
 		ui.Text(c, "颜色数超过 256 的切图会量化到 256 色，画质有轻微损失，体积通常再降一半以上；关闭后只做无损压缩。").
-			FontSize(10).TextColor(tinyTextMuted)
+			FontSize(10).TextColor(colTextMuted)
 	})
 }
 
 func (s *imageCompressSession) numberField(c *ui.Context, label string, value *string, placeholder, hint, field string) {
 	ui.Column(c).Grow(1).Gap(4).Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(tinyTextSoft)
+		ui.Text(c, label).FontSize(11).TextColor(colTextSoft)
 		if input := ui.TextInput(c, value).Placeholder(placeholder).Height(tinyBtnHeight); input.Changed() {
 			s.saveNumberSetting(*value, field)
 		}
 		if hint != "" {
-			ui.Text(c, hint).FontSize(10).TextColor(tinyTextMuted)
+			ui.Text(c, hint).FontSize(10).TextColor(colTextMuted)
 		}
 	})
 }
@@ -1240,13 +1195,13 @@ func tinyPNGQuota(keys []TinyPNGKey) (int, bool) {
 func (s *imageCompressSession) tinyPNGSettings(c *ui.Context) {
 	keys := s.app.settings.ImageCompress.TinyPNGKeys
 	if len(keys) == 0 {
-		ui.Text(c, "尚未配置 Key，云端模式无法使用。").FontSize(11).TextColor(tinyDanger)
+		ui.Text(c, "尚未配置 Key，云端模式无法使用。").FontSize(11).TextColor(colDanger)
 	} else {
-		ui.Row(c).Padding(tinyGap, 12).Radius(8).Background(tinySoft).
+		ui.Row(c).Padding(tinyGap, 12).Radius(8).Background(colCard).
 			Gap(tinyGap).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, maskTinyPNGKey(keys[0].Key)).FontSize(12).TextColor(tinyText).Grow(1)
-			ui.Text(c, fmt.Sprintf("本月已用 %d/%d", keys[0].Usage, tinyPNGFreeQuota)).FontSize(11).TextColor(tinyTextMuted)
-			if tinyGhostBtn(c, "移除").TextColor(tinyDanger).Clicked() {
+			ui.Text(c, maskTinyPNGKey(keys[0].Key)).FontSize(12).TextColor(colText).Grow(1)
+			ui.Text(c, fmt.Sprintf("本月已用 %d/%d", keys[0].Usage, tinyPNGFreeQuota)).FontSize(11).TextColor(colTextMuted)
+			if tinyGhostBtn(c, "移除").TextColor(colDanger).Clicked() {
 				s.app.settings.ImageCompress.TinyPNGKeys = nil
 				_ = s.app.persist()
 			}

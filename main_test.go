@@ -483,7 +483,7 @@ func TestOverviewShowsLauncherHero(t *testing.T) {
 	a.settings.Hotkeys.Launcher = "Alt+Space"
 	tt := ui.NewTester(a.view, 1100, 900)
 
-	for _, want := range []string{"功能中心", "启动器是主入口", "打开启动器", "划词翻译", "截图标注", "划词翻译设置", "截图标注设置"} {
+	for _, want := range []string{"功能中心", formatHotkey(a.settings.Hotkeys.Launcher), "打开启动器", "划词翻译", "截图标注", "划词翻译设置", "截图标注设置"} {
 		if !tt.HasText(want) {
 			t.Errorf("功能中心应显示 %q，实际文本：%q", want, tt.Texts())
 		}
@@ -505,5 +505,36 @@ func TestLauncherHeroPromptsHotkey(t *testing.T) {
 
 	if !tt.HasText("设置快捷键") {
 		t.Errorf("未设置快捷键时应提示录入，实际文本：%q", tt.Texts())
+	}
+}
+
+func TestAppearanceSwitch(t *testing.T) {
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	a.section = "settings"
+	tt := ui.NewTester(a.view, 1080, 760)
+	tt.Frame()
+	if a.settings.LightTheme {
+		t.Fatal("默认应使用深色")
+	}
+	for _, label := range []string{"浅色", "深色"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		cfg, err := loadConfig(a.configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		light := label == "浅色"
+		if cfg.Settings.LightTheme != light || a.settings.LightTheme != light {
+			t.Fatalf("未保存%s主题", label)
+		}
+		if (tt.Image().RGBAAt(210, 2).R > 128) != light {
+			t.Fatalf("%s主题未生效", label)
+		}
+		if colBg != ui.Hex("#1d2025") {
+			t.Fatal("浅色色板泄漏至其他视图")
+		}
 	}
 }

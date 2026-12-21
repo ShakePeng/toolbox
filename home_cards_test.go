@@ -6,73 +6,43 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 功能中心两列卡片：末行只剩一张时也必须与其他卡片等宽。
-// flex 布局会把主轴基准下限钳到 padding+border，卡片自带 34px 基准而
-// 裸占位 Box 是 0，末行卡片会多拿 17px（(34-0)/2）。占位块必须复刻卡片
-// 的 padding+border 才能等宽。用像素扫描卡片背景色段测量——Find 只能
-// 拿文字矩形测不到卡片边框。
+// 检查列数、每列起点和最后一行宽度，避免末行单卡拉满。
 func TestHomeFeatureCardsEqualWidth(t *testing.T) {
-	a := newTestApp()
-	a.settings.HasCompletedOnboarding = true
-	tt := ui.NewTester(a.view, 1080, 1500)
-	tt.Frame()
-	img := tt.Image()
-	if img == nil {
-		t.Skip("无渲染图像")
-	}
-
-	// 卡片背景 colBg = #202124。
-	isCard := func(x, y int) bool {
-		c := img.RGBAAt(x, y)
-		return c.R == 32 && c.G == 33 && c.B == 36 && c.A == 255
-	}
-	// 扫一行里的连续卡片背景段；短段是图标/徽标背景，按 120px 过滤。
-	segs := func(y int) [][2]int {
-		var out [][2]int
-		start := -1
-		for x := 0; x < 1080; x++ {
-			if isCard(x, y) {
-				if start < 0 {
-					start = x
-				}
-			} else if start >= 0 {
-				if x-start > 120 {
-					out = append(out, [2]int{start, x})
-				}
-				start = -1
+	for _, w := range []int{900, 1080} {
+		a := newTestApp()
+		a.settings.HasCompletedOnboarding = true
+		tt := ui.NewTester(a.view, w, 1500)
+		tt.Frame()
+		img := tt.Image()
+		if img == nil {
+			t.Fatal("无渲染图像")
+		}
+		cols := 3
+		if w == 900 {
+			cols = 2
+		}
+		var start, width int
+		for i, title := range []string{"划词翻译", "截图标注", "图片压缩", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
+			r, ok := tt.Find(title)
+			if !ok {
+				t.Fatalf("找不到 %q", title)
+			}
+			x, y := int(r.X), int(r.Y)-3
+			color := img.RGBAAt(x, y)
+			left, right := x, x
+			for left > 0 && img.RGBAAt(left-1, y) == color {
+				left--
+			}
+			for right < w && img.RGBAAt(right, y) == color {
+				right++
+			}
+			if i == 0 {
+				start, width = left, right-left
+			}
+			if right-left < 160 || right-left < width-1 || right-left > width+1 || (i%cols == 0) != (start == left) {
+				t.Errorf("%d 窗口 %s 边界 [%d,%d)，首卡起点 %d 宽 %d", w, title, left, right, start, width)
 			}
 		}
-		if start >= 0 && 1080-start > 120 {
-			out = append(out, [2]int{start, 1080})
-		}
-		return out
-	}
-	// 标题行往上 8px 落在卡片顶部 padding 内，是纯背景。
-	cardRow := func(title string) [][2]int {
-		r, ok := tt.Find(title)
-		if !ok {
-			t.Fatalf("找不到 %q", title)
-		}
-		return segs(int(r.Y) - 8)
-	}
-
-	// VS Code 行是完整双卡行，Fork 是末行单卡，两者卡片必须等宽且左对齐。
-	normal := cardRow("VS Code 快速打开")
-	last := cardRow("Fork 快速打开")
-	if len(normal) < 2 {
-		t.Fatalf("VS Code 行应有两张卡片，实际 %v", normal)
-	}
-	if len(last) != 1 {
-		t.Fatalf("Fork 行应只有一张卡片，实际 %v", last)
-	}
-	want := normal[0][1] - normal[0][0]
-	got := last[0][1] - last[0][0]
-	if got != want {
-		t.Errorf("末行卡片宽 %dpx，正常行卡片宽 %dpx，差 %dpx（应等宽）",
-			got, want, got-want)
-	}
-	if last[0][0] != normal[0][0] {
-		t.Errorf("末行卡片起点 x=%d 与正常行 x=%d 不对齐", last[0][0], normal[0][0])
 	}
 }
 
@@ -81,6 +51,7 @@ func TestHomeFeatureCardsEqualWidth(t *testing.T) {
 func TestModalProviderCardsEqualWidth(t *testing.T) {
 	a := newTestApp()
 	a.settings.HasCompletedOnboarding = true
+	a.settings.LightTheme = true
 	tt := ui.NewTester(a.view, 1080, 900)
 	if err := tt.Click("划词翻译设置"); err != nil {
 		t.Fatal(err)
