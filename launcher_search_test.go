@@ -1,10 +1,63 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo"
 )
+
+func TestLauncherAppNameKeys(t *testing.T) {
+	orig := lookupSpotlightNames
+	lookupSpotlightNames = func(paths []string) map[string]string {
+		return map[string]string{paths[0]: "微信"}
+	}
+	defer func() { lookupSpotlightNames = orig }()
+	src := launcherSources{includeApps: true, apps: buildLauncherAppEntries([]mygo.InstalledApp{
+		{Name: "WeChat", Path: "/apps/WeChat"},
+		{Name: "Visual Studio Code", Path: "/apps/editor"},
+		{Name: "WorkBuddy", Path: "/apps/buddy"},
+		{Name: "企业微信", Path: "/apps/work"},
+		{Name: "WX", Path: "/apps/wx"},
+	})}
+	for q, want := range map[string]string{
+		"微信": "微信", "weixin": "微信", "weix": "微信", "wechat": "微信",
+		"QYWX": "企业微信", "qiyeweixin": "企业微信", "wx": "WX",
+		"vsc": "Visual Studio Code", "VSCode": "Visual Studio Code", "wb": "WorkBuddy",
+	} {
+		got := launcherFilter(q, src, 8)
+		if len(got) == 0 || got[0].title != want {
+			t.Errorf("搜索 %q 首项应为 %s，实际 %v", q, want, got)
+		}
+	}
+	got := launcherFilter("wx", src, 8)
+	if len(got) != 3 || got[1].title != "微信" || got[2].title != "企业微信" {
+		t.Errorf("应按完整名称、完整缩写、缩写后缀排序：%v", got)
+	}
+	if got := launcherFilter("vsc missing", src, 8); len(got) != 0 {
+		t.Errorf("多词查询仍须全部命中：%v", got)
+	}
+}
+
+func TestLauncherProjectNameKeys(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"travel-flight-web", "出行助手"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projects, errs := scanProjectFolders([]string{root}, 10, false)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	for q, want := range map[string]string{"tfw": "travel-flight-web", "travelflight": "travel-flight-web", "cxzs": "出行助手"} {
+		got := filterLauncherProjects(q, projects, 8)
+		if len(got) != 1 || got[0].title != want {
+			t.Errorf("搜索项目 %q 应命中 %s，实际 %v", q, want, got)
+		}
+	}
+}
 
 func TestLauncherScoreTiers(t *testing.T) {
 	cases := []struct {
@@ -50,10 +103,10 @@ func TestLauncherScoreCaseAndPathFallback(t *testing.T) {
 }
 
 func TestLauncherScoreMultiTerm(t *testing.T) {
-	if got := launcherScoreTerms([]string{"visual", "code"}, "visual studio code", ""); got < 0 {
+	if got := launcherScoreTerms([]string{"visual", "code"}, "visual studio code", "", [3]string{}); got < 0 {
 		t.Fatalf("两个词都命中时应返回正分，实际 %d", got)
 	}
-	if got := launcherScoreTerms([]string{"visual", "zzz"}, "visual studio code", ""); got >= 0 {
+	if got := launcherScoreTerms([]string{"visual", "zzz"}, "visual studio code", "", [3]string{}); got >= 0 {
 		t.Fatalf("任一词未命中应返回 -1，实际 %d", got)
 	}
 }

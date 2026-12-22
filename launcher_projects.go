@@ -17,6 +17,7 @@ type launcherProjectEntry struct {
 	name      string
 	root      string
 	nameLower string
+	nameKeys  [3]string
 	pathLower string
 }
 
@@ -67,13 +68,11 @@ func (s *launcherSession) projectQuery() (launcherProjectSource, string, bool) {
 	raw := strings.TrimLeft(s.query, " \t")
 	sep := strings.IndexAny(raw, " \t")
 	if sep <= 0 {
-		s.projectSource = ""
 		return launcherProjectSource{}, "", false
 	}
 	command := raw[:sep]
 	// 单个字母的前缀太容易和普通多词搜索混淆，至少两个字符才认作命令。
 	if utf8.RuneCountInString(command) < 2 {
-		s.projectSource = ""
 		return launcherProjectSource{}, "", false
 	}
 	query := strings.TrimSpace(raw[sep+1:])
@@ -86,10 +85,8 @@ func (s *launcherSession) projectQuery() (launcherProjectSource, string, bool) {
 		if !strings.HasPrefix(strings.ToLower(prefix), strings.ToLower(command)) {
 			continue
 		}
-		s.projectSource = src.id
 		return src, query, true
 	}
-	s.projectSource = ""
 	return launcherProjectSource{}, "", false
 }
 
@@ -210,6 +207,7 @@ func scanProjectFolders(roots []string, limit int, gitOnly bool) ([]launcherProj
 				name:      name,
 				root:      root,
 				nameLower: strings.ToLower(name),
+				nameKeys:  launcherNameKeys(name),
 				pathLower: strings.ToLower(strings.ReplaceAll(path, "\\", "/")),
 			})
 		}
@@ -249,7 +247,7 @@ func filterLauncherProjects(query string, projects []launcherProjectEntry, limit
 
 	items := make([]launcherItem, 0, limit*2)
 	for _, p := range projects {
-		score := launcherScoreTerms(terms, p.nameLower, p.pathLower)
+		score := launcherScoreTerms(terms, p.nameLower, p.pathLower, p.nameKeys)
 		if score < 0 {
 			continue
 		}
@@ -290,32 +288,29 @@ func (s *launcherSession) ensureProjects(src launcherProjectSource) {
 	roots := normalizeProjectFolders(src.folders)
 	// 签名带上源 id：VSCode 和 Fork 的项目缓存不能互相复用。
 	sig := src.id + "\x00" + strings.Join(roots, "\x00")
-	if s.projectsLoaded && s.projectRootsSig == sig {
+	if s.projectRootsSig == sig && (s.projectsLoaded || s.projectsLoading) {
 		return
 	}
-	// 扫描进行中且根目录没变时不要每个按键都重新扫一遍。
-	if s.projectsLoading && s.projectRootsSig == sig {
-		return
-	}
+	// 切换工具后立即撤掉旧结果。即使新工具未配置目录，也要作废在途扫描。
+	s.projectGen++
+	s.projects = nil
+	s.projectErrs = nil
+	s.projectRootsSig = sig
+	s.projectsLoaded = len(roots) == 0
+	s.projectsLoading = false
 	if len(roots) == 0 {
-		s.projects = nil
-		s.projectsLoaded = true
-		s.projectsLoading = false
-		s.projectErrs = nil
-		s.projectRootsSig = sig
 		return
 	}
 	if s.win == nil || s.closed {
 		return
 	}
 
-	s.projectGen++
 	gen := s.projectGen
+	win := s.win
 	s.projectsLoading = true
-	s.projectRootsSig = sig
 	go func() {
 		projects, errs := scanProjectFolders(roots, launcherMaxProjects, src.gitOnly)
-		s.win.Update(func() {
+		win.Update(func() {
 			if s.closed || s.app.quitting || s.projectGen != gen {
 				return
 			}

@@ -4,8 +4,7 @@ import (
 	"testing"
 )
 
-// 内置命令的匹配规则：带参数时只允许前缀，不带参数时保留子串；
-// 少于两个字符不提示，避免单字母抢走应用和文件结果。
+// 命令至少输入两个字符，退出命令需要完整输入。
 func TestMatchBuiltinCommand(t *testing.T) {
 	for _, tc := range []struct {
 		query string
@@ -25,6 +24,12 @@ func TestMatchBuiltinCommand(t *testing.T) {
 		{"set", cmdSettings, "", true},
 		{"设置", cmdSettings, "", true},
 		{"退出", cmdQuit, "", true},
+		{"QUIT", cmdQuit, "", true},
+		{"exit", cmdQuit, "", true},
+		{"qu", "", "", false},
+		{"ex", "", "", false},
+		{"exit plan", "", "", false},
+		{"s report", "", "", false},
 		// 截图、翻译只走快捷键，不是内置命令，输入命令词不应命中。
 		{"截图", builtinCommandID(""), "", false},
 		{"翻译 你好", builtinCommandID(""), "", false},

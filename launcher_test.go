@@ -242,6 +242,61 @@ func TestLauncherKeyboardSelectAndOpen(t *testing.T) {
 	}
 }
 
+func TestLauncherQuickOpen(t *testing.T) {
+	s, launched, _ := newTestLauncherSession()
+	s.query = "code"
+	s.rebuildResults()
+	tt := ui.NewTester(s.view, launcherWidth, s.desiredHeight())
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.Key2)
+	tt.Frame()
+	if *launched != "Visual Studio Code" || s.query != "code" {
+		t.Fatalf("数字快捷键应直接打开第二项且不改写查询，实际 %q %q", *launched, s.query)
+	}
+	if s.handleTextKey(ui.Key8, ui.Cmd) || s.handleTextKey(ui.Key1, ui.Cmd|ui.Shift) || s.handleTextKey(ui.Key2, 0) {
+		t.Error("不应处理越界数字或其他组合键")
+	}
+	s.query = "settings"
+	s.rebuildResults()
+	if s.handleTextKey(ui.Key1, ui.Cmd) {
+		t.Error("数字键不能执行内置命令")
+	}
+	p, opened := newTestProjectLauncher()
+	p.query = "code "
+	p.rebuildResults()
+	if !p.handleTextKey(ui.Key2, ui.Cmd) || *opened != "/projects/beta" {
+		t.Errorf("应使用对应工具打开第二个项目，实际 %q", *opened)
+	}
+}
+
+func TestLauncherImageCompressCompletes(t *testing.T) {
+	s, _, _ := newTestLauncherSession()
+	s.app.settings.ImageCompress.Enabled = true
+	s.app.settings.ImageCompress.Command = "tiny"
+	s.query = "ti"
+	s.rebuildResults()
+	s.handleTextKey(ui.KeyEnter, 0)
+	if s.query != "tiny " || len(s.results) == 0 || s.results[0].action != launcherActionImageCompress {
+		t.Fatalf("补全后应保留可执行的图片压缩入口：%q %v", s.query, s.results)
+	}
+}
+
+func TestLauncherSwitchProjectSource(t *testing.T) {
+	s, _ := newTestProjectLauncher()
+	s.projectsLoading = true
+	gen := s.projectGen
+	s.ensureProjects(launcherProjectSource{id: "fork", folders: []string{"/repos"}})
+	if len(s.projects) != 0 || s.projectGen == gen || s.projectsLoaded {
+		t.Fatal("新工具开始扫描前必须撤掉旧项目并作废旧请求")
+	}
+	gen = s.projectGen
+	s.projectsLoading = true
+	s.ensureProjects(launcherProjectSource{id: "trae"})
+	if s.projectGen == gen || !s.projectsLoaded || s.projectsLoading {
+		t.Fatal("切到未配置目录的工具也应作废在途扫描")
+	}
+}
+
 func TestLauncherOpensFile(t *testing.T) {
 	s, _, opened := newTestLauncherSession()
 	s.query = "report"
@@ -274,6 +329,11 @@ func TestLauncherDisabledSourcesHint(t *testing.T) {
 	tt := ui.NewTester(s.view, launcherWidth, launcherHeight)
 	if !tt.HasText("未启用任何搜索源") {
 		t.Fatalf("两个搜索源都关闭时应显示引导，实际文本：%q", tt.Texts())
+	}
+	s.app.section = "settings"
+	tt.Key(0, ui.KeyEnter)
+	if s.app.section != "overview" {
+		t.Fatal("回车应回到功能中心")
 	}
 }
 
@@ -316,7 +376,7 @@ func newTestProjectLauncher() (*launcherSession, *string) {
 			nameLower: "beta", pathLower: "/projects/beta"},
 	}
 	s.projectsLoaded = true
-	s.projectRootsSig = strings.Join(normalizeProjectFolders(s.app.settings.LauncherVSCodeFolders), "\x00")
+	s.projectRootsSig = "vscode\x00" + strings.Join(normalizeProjectFolders(s.app.settings.LauncherVSCodeFolders), "\x00")
 	launched := ""
 	s.launchProject = func(path string) error {
 		launched = path
@@ -423,6 +483,21 @@ func TestLauncherProjectModeEmptyHint(t *testing.T) {
 	tt := ui.NewTester(s.view, launcherWidth, launcherHeight)
 	if !tt.HasText("还没有配置项目文件夹") {
 		t.Fatalf("没有配置文件夹时应显示引导，实际文本：%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if s.app.featureModal != "vscode" {
+		t.Fatalf("应打开 VS Code 项目设置，实际 %q", s.app.featureModal)
+	}
+}
+
+func TestLauncherNoMatchDoesNotOpenSettings(t *testing.T) {
+	s, _ := newTestProjectLauncher()
+	s.query = "code missing"
+	s.rebuildResults()
+	tt := ui.NewTester(s.view, launcherWidth, s.desiredHeight())
+	tt.Key(0, ui.KeyEnter)
+	if s.app.featureModal != "" || tt.HasText("↵") {
+		t.Fatal("正常无匹配时不应显示回车提示或打开设置")
 	}
 }
 

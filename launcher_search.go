@@ -4,8 +4,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo"
+	"github.com/mozillazg/go-pinyin"
 )
 
 // 启动器结果类型。应用和文件混排展示，但排序时应用优先。
@@ -78,6 +80,44 @@ type launcherAppEntry struct {
 	nameLower string
 	pathLower string
 	altLower  string
+	nameKeys  [3]string
+}
+
+// 拼音和缩写只在后台建索引时生成，避免每次输入都拆词、查字典。
+func launcherNameKeys(name string) [3]string {
+	var joined, initials strings.Builder
+	runes := []rune(name)
+	inWord := false
+	tail := 0
+	for i, r := range runes {
+		if unicode.Is(unicode.Han, r) {
+			if py := pinyin.SinglePinyin(r, pinyin.NewArgs()); len(py) > 0 {
+				joined.WriteString(py[0])
+				initials.WriteByte(py[0][0])
+			}
+			inWord = false
+			tail = joined.Len()
+			continue
+		}
+		if r > unicode.MaxASCII || !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			inWord = false
+			continue
+		}
+		// 连写的英文名也按单词拆分，例如 WorkBuddy、VSCode。
+		start := !inWord
+		if inWord && unicode.IsUpper(r) {
+			start = unicode.IsLower(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1])
+		}
+		r = unicode.ToLower(r)
+		joined.WriteRune(r)
+		if start {
+			initials.WriteRune(r)
+			tail = joined.Len()
+		}
+		inWord = true
+	}
+	// Visual Studio Code 分别支持 visualstudiocode、vsc 和 vscode。
+	return [3]string{joined.String(), initials.String(), initials.String() + joined.String()[tail:]}
 }
 
 // launcherFileEntry 是文件索引中的一项。
@@ -114,7 +154,7 @@ func launcherFilter(query string, src launcherSources, limit int) []launcherItem
 	items := make([]launcherItem, 0, limit*2)
 	if src.includeApps {
 		for _, a := range src.apps {
-			score := launcherScoreTerms(terms, a.nameLower, a.pathLower+" "+a.altLower)
+			score := launcherScoreTerms(terms, a.nameLower, a.pathLower+" "+a.altLower, a.nameKeys)
 			if score < 0 {
 				continue
 			}
@@ -130,7 +170,7 @@ func launcherFilter(query string, src launcherSources, limit int) []launcherItem
 	}
 	if src.includeFiles {
 		for _, f := range src.files {
-			score := launcherScoreTerms(terms, f.nameLower, f.pathLower)
+			score := launcherScoreTerms(terms, f.nameLower, f.pathLower, [3]string{})
 			if score < 0 {
 				continue
 			}
@@ -171,10 +211,22 @@ func launcherFilter(query string, src launcherSources, limit int) []launcherItem
 }
 
 // launcherScoreTerms 要求每个词都命中，分数求和；任一未命中返回 -1。
-func launcherScoreTerms(terms []string, primary, secondary string) int {
+func launcherScoreTerms(terms []string, primary, secondary string, keys [3]string) int {
 	total := 0
 	for _, term := range terms {
 		score := launcherScore(term, primary, secondary)
+		if keys[0] != "" && len(term) >= 2 && score < 800 {
+			for _, key := range keys {
+				switch {
+				case key == term:
+					score = max(score, 750)
+				case strings.HasPrefix(key, term):
+					score = max(score, 500)
+				case strings.HasSuffix(key, term):
+					score = max(score, 350)
+				}
+			}
+		}
 		if score < 0 {
 			return -1
 		}

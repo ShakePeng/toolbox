@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -83,7 +84,7 @@ func TestLauncherTraeProjectMode(t *testing.T) {
 	s.app.settings.LauncherTraeCommand = "trae"
 	s.app.settings.LauncherTraeFolders = []string{"/projects"}
 	s.projectsLoaded = true
-	s.projectRootsSig = "trae\x00/projects"
+	s.projectRootsSig = "trae\x00" + strings.Join(normalizeProjectFolders(s.app.settings.LauncherTraeFolders), "\x00")
 	launched := ""
 	s.launchTraeProject = func(path string) error {
 		launched = path

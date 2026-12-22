@@ -8,6 +8,7 @@ require (
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.8.3
 	github.com/fsnotify/fsnotify v1.9.0
+	github.com/mozillazg/go-pinyin v0.21.0
 	golang.org/x/text v0.43.0
 )
 

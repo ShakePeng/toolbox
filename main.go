@@ -29,7 +29,7 @@ func main() {
 	mygo.App.SetName(appName)
 	// 日志必须在 Run 之前接管：打包后的 Windows 版本没有 stderr。
 	setupLogging()
-	// 关窗不退出：应用常驻托盘。
+	// 是否退出由主窗口的关闭设置决定，其他窗口关闭不影响托盘。
 	mygo.App.OnWindowAllClosed(func() {})
 	// 退出前先记下来：窗口的 OnClose 里要区分“用户关窗（隐藏）”和“应用退出（真关）”，
 	// 否则 PreventDefault 会拦掉退出流程，导致点退出没反应。
@@ -72,13 +72,13 @@ func (a *app) ready() {
 		Hidden:   !showMain,
 		Content:  ui.View(a.view),
 	})
-	// 关闭即隐藏，保留界面状态；应用真正退出时放行。
+	// 走统一退出流程，让 OnBeforeQuit 负责清理后台任务。
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if a.quitting {
 			return
 		}
 		e.PreventDefault()
-		a.hideMain()
+		a.closeMain()
 	})
 
 	a.setUpTray()
@@ -145,18 +145,22 @@ func (a *app) showMain() {
 	a.win.Focus()
 }
 
-// hideMain 收起主窗口，并把 Dock 图标一并收回（转为菜单栏应用）。
-// 打开过功能中心就标记引导完成，下次冷启动不再自动弹窗。
-func (a *app) hideMain() {
+func (a *app) closeMain() {
 	if a.win == nil {
+		return
+	}
+	if !a.settings.HasCompletedOnboarding {
+		a.settings.HasCompletedOnboarding = true
+		if err := a.persist(); err != nil {
+			log.Printf("保存引导状态失败：%v", err)
+		}
+	}
+	if a.settings.QuitOnMainClose {
+		mygo.App.Quit()
 		return
 	}
 	a.win.Hide()
 	mygo.App.Dock.Hide()
-	if !a.settings.HasCompletedOnboarding {
-		a.settings.HasCompletedOnboarding = true
-		a.persist()
-	}
 }
 
 func (a *app) setUpTray() {

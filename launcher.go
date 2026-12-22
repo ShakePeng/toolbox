@@ -276,6 +276,7 @@ func (s *launcherSession) rebuildResults() {
 	if s.app == nil {
 		return
 	}
+	s.projectSource = ""
 	// 输入“触发词 + 空格”时进入网页搜索模式。
 	if eng, query, ok := s.webSearchQuery(); ok {
 		s.showWebSearch(eng, query)
@@ -380,8 +381,8 @@ func (s *launcherSession) launcherActions() []launcherItem {
 	if cmd, arg, ok := matchBuiltinCommand(q); ok && cmd.enabled(s.app) {
 		items = append(items, s.builtinItem(cmd, arg))
 	}
-	// 已经输入空格时由 projectQuery 负责项目模式，这里只提示触发词本身。
-	if strings.ContainsAny(s.query, " \t") {
+	// 补全图片压缩触发词后会保留尾部空格，此时仍需显示可执行的结果。
+	if strings.ContainsAny(q, " \t") {
 		return items
 	}
 	for _, src := range s.app.projectSources() {
@@ -398,14 +399,18 @@ func (s *launcherSession) launcherActions() []launcherItem {
 			path:     "launcher-action-project-" + src.id,
 		})
 	}
-	// 图片压缩的触发词与项目触发词同一套规则：前缀命中就提示，回车开窗口。
+	// 前缀命中时先补全，完整命中才打开窗口。
 	if s.app.settings.ImageCompress.Enabled {
 		if prefix := s.app.imageCompressCommand(); strings.HasPrefix(strings.ToLower(prefix), strings.ToLower(q)) {
+			hint := "回车补全触发词"
+			if strings.EqualFold(prefix, q) {
+				hint = "回车打开压缩窗口"
+			}
 			items = append(items, launcherItem{
 				kind:     launcherKindAction,
 				action:   launcherActionImageCompress,
 				title:    "打开图片压缩",
-				subtitle: "当前触发词 " + prefix + "，回车打开压缩窗口",
+				subtitle: "当前触发词 " + prefix + "，" + hint,
 				path:     "launcher-action-image-compress",
 			})
 		}
@@ -614,6 +619,15 @@ func (s *launcherSession) sourcesChanged() {
 }
 
 func (s *launcherSession) handleTextKey(key ui.Key, mods ui.Modifiers) bool {
+	if mods == ui.Cmd && key >= ui.Key1 && key <= ui.Key8 {
+		i := int(key - ui.Key1)
+		if i >= len(s.results) || !s.results[i].canQuickOpen() {
+			return false
+		}
+		s.selected = i
+		s.activate(i)
+		return true
+	}
 	switch key {
 	case ui.KeyUp:
 		if mods != 0 {
@@ -632,6 +646,15 @@ func (s *launcherSession) handleTextKey(key ui.Key, mods ui.Modifiers) bool {
 	case ui.KeyEnter:
 		if mods != 0 {
 			return false
+		}
+		if len(s.results) == 0 && s.setupAction() != "" {
+			s.hide()
+			if s.projectSource != "" {
+				s.app.openFeatureModal(s.projectSource)
+			} else {
+				s.app.openSection("overview")
+			}
+			return true
 		}
 		s.activate(s.selected)
 		return true
@@ -689,7 +712,7 @@ func (s *launcherSession) activate(i int) {
 			// 触发词完整回车时直接开窗；若只输入了前缀，先补全触发词再等回车，
 			// 与项目触发词的提示行为一致。
 			prefix := s.app.imageCompressCommand()
-			if strings.TrimSpace(strings.ToLower(s.query)) == strings.ToLower(prefix) {
+			if strings.EqualFold(strings.TrimSpace(s.query), prefix) {
 				s.runImageCompressCommand()
 			} else {
 				s.completeImageCompressCommand()
@@ -812,13 +835,28 @@ func (s *launcherSession) emptyState(c *ui.Context) {
 	})
 }
 
+// 仅在缺少配置时提供设置入口，正常无匹配或仍在加载时回车不跳转。
+func (s *launcherSession) setupAction() string {
+	if strings.TrimSpace(s.query) == "" {
+		return ""
+	}
+	if s.projectSource != "" {
+		if len(s.projectRoots()) == 0 {
+			return "配置项目文件夹"
+		}
+	} else if !s.app.settings.LauncherSearchApps && !s.app.settings.LauncherSearchFiles {
+		return "打开功能中心"
+	}
+	return ""
+}
+
 func (s *launcherSession) emptyHint() (string, string) {
 	settings := s.app.settings
-	if src, _, ok := s.projectQuery(); ok {
+	if src, ok := s.currentProjectSource(); ok {
 		roots := normalizeProjectFolders(src.folders)
 		switch {
 		case len(roots) == 0:
-			return "还没有配置项目文件夹", "到主窗口的「启动」页添加 " + src.label + " 项目文件夹。"
+			return "还没有配置项目文件夹", "按回车打开「" + src.label + " 快速打开」设置。"
 		case s.projectsLoading:
 			if src.gitOnly {
 				return "正在扫描 Git 仓库…", "只列出项目文件夹下一级含 .git 的目录。"
@@ -839,14 +877,14 @@ func (s *launcherSession) emptyHint() (string, string) {
 		case src.id == "vscode" && settings.LauncherVSCodeEnabled && s.app.vscode.err != "":
 			return "VS Code 命令不可用", s.app.vscode.err
 		case src.gitOnly:
-			return "没有找到 Git 仓库", "换个关键字，或到「启动」页检查文件夹。"
+			return "没有找到 Git 仓库", "换个关键字，或在功能中心检查 Fork 的项目文件夹。"
 		default:
-			return "没有找到匹配的项目", "换个关键字，或到「启动」页检查文件夹。"
+			return "没有找到匹配的项目", "换个关键字，或在功能中心检查 " + src.label + " 的项目文件夹。"
 		}
 	}
 	switch {
 	case !settings.LauncherSearchApps && !settings.LauncherSearchFiles:
-		return "未启用任何搜索源", "到主窗口的「启动」页勾选应用或文件。"
+		return "未启用任何搜索源", "按回车打开功能中心，开启「应用搜索」或「文件搜索」。"
 	case strings.TrimSpace(s.query) == "" && !settings.LauncherSearchApps:
 		return "输入关键字搜索文件", "文件搜索覆盖桌面、下载、文档和主目录浅层。"
 	case settings.LauncherSearchApps && s.appsLoading && !s.appsLoaded:
@@ -864,6 +902,15 @@ func (s *launcherSession) emptyHint() (string, string) {
 	default:
 		return "没有找到匹配结果", "换个关键字试试。"
 	}
+}
+
+// 数字快捷键仅打开本地结果，避免误触退出、检查更新等操作。
+func (item launcherItem) canQuickOpen() bool {
+	switch item.kind {
+	case launcherKindApp, launcherKindFile, launcherKindDir, launcherKindProject:
+		return true
+	}
+	return false
 }
 
 func (s *launcherSession) resultRow(c *ui.Context, i int) {
@@ -884,6 +931,13 @@ func (s *launcherSession) resultRow(c *ui.Context, i int) {
 			}
 		})
 		ui.Text(c, item.kind.label()).FontSize(12).TextColor(tag)
+		if item.canQuickOpen() && len(s.results) > 1 {
+			prefix := "Ctrl+"
+			if runtime.GOOS == "darwin" {
+				prefix = "⌘"
+			}
+			ui.Text(c, prefix+keyNames[ui.Key1+ui.Key(i)]).FontSize(11).TextColor(tag).Background(colBgSoft).Padding(3, 6).Radius(5)
+		}
 	})
 	if row.Clicked() {
 		s.selected = i
@@ -900,11 +954,15 @@ func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
 		iconTile(c, "launcher", 28, 8, colBgSoft, colTextSoft)
 		return
 	}
-	if item.kind == launcherKindSearch {
-		iconTile(c, "language", 28, 8, colAccentSoft, colAccentStr)
+	if item.kind == launcherKindSearch || item.action == launcherActionWebSearch {
+		ui.Image(c, launcherToolIcons["websearch"]).Size(28, 28)
 		return
 	}
 	if item.kind == launcherKindAction {
+		if item.action == launcherActionImageCompress {
+			ui.Image(c, launcherToolIcons["image-compress"]).Size(28, 28)
+			return
+		}
 		if item.action == launcherActionProject {
 			if toolIcon := launcherToolIcons[item.project]; toolIcon != nil {
 				ui.Image(c, toolIcon).Size(28, 28)
@@ -943,7 +1001,9 @@ func (s *launcherSession) footer(c *ui.Context) {
 	ui.Row(c).Height(launcherFooterHeight).Background(colBgElevated).Padding(6, 18).AlignItems(ui.Center).Gap(8).
 		BorderWidth(1, 0, 0, 0).BorderColor(colLine).Children(func() {
 		action := "打开"
-		if src, _, ok := s.projectQuery(); ok {
+		if len(s.results) == 0 {
+			action = s.setupAction()
+		} else if src, ok := s.currentProjectSource(); ok {
 			action = "用 " + src.label + " 打开"
 		} else if s.selected < len(s.results) {
 			switch s.results[s.selected].kind {
@@ -956,14 +1016,18 @@ func (s *launcherSession) footer(c *ui.Context) {
 				ui.Text(c, text).FontSize(12).TextColor(colTextSoft)
 			})
 		}
-		key("↑")
-		key("↓")
-		ui.Text(c, "选择").FontSize(12).TextColor(colTextMuted)
+		if len(s.results) > 0 {
+			key("↑")
+			key("↓")
+			ui.Text(c, "选择").FontSize(12).TextColor(colTextMuted)
+		}
 		ui.Text(c, s.statusLine()).TextAlign(ui.Center).Grow(1).MinWidth(0).FontSize(11).TextColor(colTextMuted).MaxLines(1)
 		key("Esc")
 		ui.Text(c, "关闭").FontSize(12).TextColor(colTextMuted)
-		key("↵")
-		ui.Text(c, action).FontSize(12).TextColor(colTextSoft)
+		if action != "" {
+			key("↵")
+			ui.Text(c, action).FontSize(12).TextColor(colTextSoft)
+		}
 	})
 }
 
@@ -971,7 +1035,7 @@ func (s *launcherSession) statusLine() string {
 	if s.app == nil {
 		return ""
 	}
-	if _, _, ok := s.projectQuery(); ok {
+	if s.projectSource != "" {
 		return s.projectStatusLine()
 	}
 	var parts []string

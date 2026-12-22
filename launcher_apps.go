@@ -159,6 +159,7 @@ func buildLauncherAppEntries(apps []mygo.InstalledApp) []launcherAppEntry {
 		entries = append(entries, launcherAppEntry{
 			app:       app,
 			nameLower: strings.ToLower(name),
+			nameKeys:  launcherNameKeys(name),
 			pathLower: strings.ToLower(strings.ReplaceAll(app.Path, "\\", "/")),
 			altLower:  strings.ToLower(strings.TrimSpace(strings.Join(aliases, " "))),
 		})

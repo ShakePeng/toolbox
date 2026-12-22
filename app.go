@@ -18,6 +18,7 @@ type app struct {
 	trayItems []*mygo.MenuItem
 
 	configPath string
+	logView    *logPreview
 	icon       *ui.Bitmap
 
 	loading bool
@@ -216,6 +217,7 @@ func (a *app) view(c *ui.Context) {
 			a.providerModal(c)
 			a.aiSupplierModal(c)
 			a.configModalView(c)
+			a.logModal(c)
 		})
 	})
 }
@@ -262,17 +264,14 @@ func (a *app) sidebar(c *ui.Context) {
 	ui.Column(c).Width(a.sidebarWidth(c)).Shrink(0).Padding(24, 18, 20, 18).Gap(30).
 		Background(colBgElevated).BorderColor(colLine).BorderEndWidth(1).Children(func() {
 		// 品牌
-		ui.Row(c).Gap(11).AlignItems(ui.Center).Padding(4, 8).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(4, 0, 4, 4).Children(func() {
 			if !a.settings.LightTheme || a.icon == nil {
 				iconTile(c, "toolbox", 38, 9, colAccent, colPrimaryTxt)
 			} else {
 				ui.Image(c, a.icon).Size(38, 38)
 			}
 			ui.Column(c).Gap(3).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, "Toolbox").FontSize(16).Bold()
-					ui.Text(c, "v"+appVersion()).FontSize(11).TextColor(colTextMuted)
-				})
+				ui.Text(c, "Toolbox").FontSize(16).Bold()
 				ui.Text(c, appSubtitle).FontSize(12).TextColor(colTextMuted)
 			})
 		})
@@ -281,6 +280,20 @@ func (a *app) sidebar(c *ui.Context) {
 			for _, it := range a.visibleSections() {
 				a.navItem(c, it)
 			}
+		})
+		ui.Spacer(c)
+		ui.Row(c).Padding(8, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(colLine).AlignItems(ui.Center).Children(func() {
+			ghostBtn(c, "v"+appVersion()).Label("查看 Releases").Tooltip("查看 Releases").
+				Height(32).Padding(0, 6).Border(0, ui.Transparent).FontSize(12).TextColor(colTextMuted).
+				OnClick(func() {
+					if err := mygo.Shell.OpenExternal(releasePageURL); err != nil {
+						a.toast("打开发布页失败：" + err.Error())
+					}
+				})
+			ui.Spacer(c)
+			ghostBtn(c, "检查更新").Tooltip(a.updateHint()).
+				Height(32).Padding(0, 6).Border(0, ui.Transparent).FontSize(12).TextColor(colAccentStr).
+				OnClick(a.checkUpdate)
 		})
 	})
 }
@@ -500,28 +513,38 @@ func (a *app) setLightTheme(light bool) {
 	}
 }
 
+func behaviorChoice(c *ui.Context, title string, labels [2]string, selected bool, change func(bool)) {
+	ui.Row(c.Key(title)).AlignItems(ui.Center).Margin(0, 0, 16, 0).Children(func() {
+		ui.Text(c, title).FontSize(13).Grow(1)
+		ui.Row(c).Padding(3).Gap(3).Radius(10).Background(colBgSoft).Children(func() {
+			for i, label := range labels {
+				b := ui.Button(c.Key(label), label).Padding(0, 16).Height(30).Radius(8).Background(ui.Transparent).TextColor(colTextSoft)
+				if (i == 1) == selected {
+					b.Background(colAccent).TextColor(colPrimaryTxt)
+				}
+				b.OnClick(func() { change(i == 1) })
+			}
+		})
+	})
+}
+
 func (a *app) settingsSection(c *ui.Context) {
 	ui.Column(c).Padding(20).Radius(17).Background(colCard).Border(1, colLine).
 		Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		ui.Row(c).Gap(13).AlignItems(ui.Start).Margin(0, 0, 18, 0).Children(func() {
+		ui.Row(c).Gap(13).AlignItems(ui.Center).Margin(0, 0, 18, 0).Children(func() {
 			iconTile(c, "settings", 38, 11, colBgSoft, colTextSoft)
-			ui.Column(c).Gap(3).Children(func() {
-				ui.Text(c, "应用行为").FontSize(16).Bold()
-				ui.Text(c, "关闭主窗口后应用仍驻留托盘。").FontSize(13).TextColor(colTextSoft)
-			})
+			ui.Text(c, "应用行为").FontSize(16).Bold()
 		})
-		ui.Row(c).AlignItems(ui.Center).Margin(0, 0, 16, 0).Children(func() {
-			ui.Text(c, "外观").FontSize(13).Grow(1)
-			ui.Row(c).Padding(3).Gap(3).Radius(10).Background(colBgSoft).Children(func() {
-				for i, label := range []string{"深色", "浅色"} {
-					light := i == 1
-					b := ui.Button(c.Key("appearance-"+label), label).Padding(0, 16).Height(30).Radius(8).Background(ui.Transparent).TextColor(colTextSoft)
-					if light == a.settings.LightTheme {
-						b.Background(colAccent).TextColor(colPrimaryTxt)
-					}
-					b.OnClick(func() { a.setLightTheme(light) })
-				}
-			})
+		behaviorChoice(c, "外观", [2]string{"深色", "浅色"}, a.settings.LightTheme, a.setLightTheme)
+		behaviorChoice(c, "关闭主窗口时", [2]string{"驻留托盘", "退出应用"}, a.settings.QuitOnMainClose, func(quit bool) {
+			if a.settings.QuitOnMainClose == quit {
+				return
+			}
+			a.settings.QuitOnMainClose = quit
+			if err := a.persist(); err != nil {
+				a.settings.QuitOnMainClose = !quit
+				a.toast("保存关闭行为失败：" + err.Error())
+			}
 		})
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Gap(3).Children(func() {
@@ -537,29 +560,6 @@ func (a *app) settingsSection(c *ui.Context) {
 		})
 	})
 
-	// 更新 hero
-	ui.Row(c).Gap(20).AlignItems(ui.Center).Padding(24).Radius(19).Background(colCard).
-		Border(1, colLine).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		if !a.settings.LightTheme || a.icon == nil {
-			iconTile(c, "toolbox", 64, 16, colAccent, colPrimaryTxt)
-		} else {
-			ui.Image(c, a.icon).Size(64, 64)
-		}
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			ui.Text(c, "TOOLBOX DESKTOP").FontSize(11).Bold().TextColor(colTextMuted).LetterSpacing(1.4)
-			ui.Text(c, "版本 "+appVersion()).FontSize(25).Bold()
-			ui.Text(c, a.updateHint()).FontSize(13).TextColor(colTextSoft)
-		})
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if primaryBtn(c, "检查更新").Clicked() {
-				a.checkUpdate()
-			}
-			if secondaryBtn(c, "查看 Releases").Clicked() {
-				_ = mygo.Shell.OpenExternal(releasePageURL)
-			}
-		})
-	})
-
 	// 诊断
 	ui.Column(c).Padding(20).Radius(17).Background(colCard).Border(1, colLine).
 		Shadow(0, 2, 12, 0, shadowCard).Children(func() {
@@ -569,9 +569,7 @@ func (a *app) settingsSection(c *ui.Context) {
 				ui.Text(c, "诊断").FontSize(16).Bold()
 				ui.Text(c, "查看启动、截图和更新过程中的错误记录。").FontSize(13).TextColor(colTextSoft)
 			})
-			if secondaryBtn(c, "打开日志").Clicked() {
-				a.openLog()
-			}
+			secondaryBtn(c, "查看日志").OnClick(a.openLog)
 		})
 	})
 }
@@ -824,18 +822,17 @@ func (a *app) checkUpdate() {
 	updater.CheckForUpdates()
 }
 
-// updateHint 是更新卡片的一句话说明，跟着检查结果显示。
 func (a *app) updateHint() string {
 	if !a.updatesOn {
-		return "开发构建不检查更新；打包版会从 GitHub Release 校验签名后升级。"
+		return "开发构建不检查更新"
 	}
 	if a.available != "" {
-		return "发现新版本 v" + a.available + "，点击“检查更新”查看说明并安装。"
+		return "发现新版本 v" + a.available
 	}
 	if t := updater.LastCheck(); !t.IsZero() {
-		return "已是最新版本 · 上次检查 " + t.Local().Format("01-02 15:04")
+		return "上次检查 " + t.Local().Format("01-02 15:04")
 	}
-	return "更新来自 GitHub Release，安装前会用内置公钥校验签名。"
+	return "尚未检查更新"
 }
 
 // refreshUpdateState 同步插件发现的新版本，并让界面重绘。
@@ -846,17 +843,6 @@ func (a *app) refreshUpdateState() {
 	a.available = updater.AvailableVersion()
 	if a.win != nil {
 		a.win.Update(func() {})
-	}
-}
-
-func (a *app) openLog() {
-	dir, err := mygo.App.Path(mygo.PathLogs)
-	if err != nil {
-		a.toast("无法定位日志目录")
-		return
-	}
-	if err := mygo.Shell.OpenPath(dir); err != nil {
-		a.toast("打开日志目录失败：" + err.Error())
 	}
 }
 

@@ -110,19 +110,16 @@ func lookupBuiltinCommand(id builtinCommandID) (builtinCommand, bool) {
 // "tin" 子串抢走。
 func matchBuiltinCommand(query string) (builtinCommand, string, bool) {
 	q := strings.TrimSpace(query)
-	// 至少两个字符才提示，单个字母会把命令行顶到应用和文件结果前面。
-	if utf8.RuneCountInString(q) < 2 {
-		return builtinCommand{}, "", false
-	}
 	head, arg := q, ""
 	if i := strings.IndexFunc(q, unicode.IsSpace); i >= 0 {
 		head = q[:i]
 		arg = strings.TrimSpace(q[i:])
 	}
-	lowerHead := strings.ToLower(head)
-	if lowerHead == "" {
+	// 多词查询也只计算首词长度，避免单字母把命令顶到本地结果前面。
+	if utf8.RuneCountInString(head) < 2 {
 		return builtinCommand{}, "", false
 	}
+	lowerHead := strings.ToLower(head)
 
 	var best builtinCommand
 	bestExact, bestLen := false, 0
@@ -133,6 +130,10 @@ func matchBuiltinCommand(query string) (builtinCommand, string, bool) {
 				continue
 			}
 			exact := lower == lowerHead
+			// 搜 Excel、QuickTime 时按回车不能因为 ex、qu 而退出工具箱。
+			if cmd.ID == cmdQuit && (!exact || arg != "") {
+				continue
+			}
 			length := utf8.RuneCountInString(lower)
 			// 完全相等优先于前缀；同一档里命中更长的词优先，
 			// 避免 "ai" 抢走 "AI供应商" 这类长别名。
