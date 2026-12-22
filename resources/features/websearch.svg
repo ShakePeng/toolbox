@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 19 80 80">
+  <defs>
+    <linearGradient id="rim" x1=".5" y1="0" x2=".5" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset=".333333" stop-color="#ffffff" stop-opacity=".1"/>
+      <stop offset=".666667" stop-color="#ffffff" stop-opacity=".02"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".55"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx=".28" cy=".04" r=".75">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".52"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="front" x1="0.25" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#80f8ea"/>
+      <stop offset=".33" stop-color="#20d8d4"/>
+      <stop offset=".67" stop-color="#04adb7"/>
+      <stop offset="1" stop-color="#007788"/>
+    </linearGradient>
+  </defs>
+  <rect x="23" y="24" width="70" height="70" rx="17" fill="url(#front)" stroke="url(#rim)" stroke-width="2"/>
+  <rect x="24" y="25" width="68" height="68" rx="16" fill="url(#gloss)"/>
+  <g fill="none" stroke="#fff">
+    <circle cx="58" cy="59" r="22" stroke-width="5"/>
+    <ellipse cx="58" cy="59" rx="10" ry="22" stroke-width="4"/>
+    <path d="M36 59h44" stroke-width="4.5"/>
+  </g>
+</svg>

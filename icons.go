@@ -11,6 +11,21 @@ import (
 //go:embed resources/icon.png
 var iconPNG []byte
 
+var (
+	//go:embed resources/features/translate.svg
+	translateSVG []byte
+	//go:embed resources/features/screenshot.svg
+	screenshotSVG []byte
+	//go:embed resources/features/image-compress.svg
+	imageCompressSVG []byte
+	//go:embed resources/features/websearch.svg
+	webSearchSVG []byte
+	//go:embed resources/features/apps.svg
+	appsSVG []byte
+	//go:embed resources/features/files.svg
+	filesSVG []byte
+)
+
 // VS Code 品牌图标取自其应用内资源，保留原始蓝色以区别于通用代码图标。
 //
 //go:embed resources/vscode.svg

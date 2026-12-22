@@ -1130,39 +1130,12 @@ func (a *app) homeFeatureCard(c *ui.Context, f homeFeature) {
 func featureIcon(c *ui.Context, id string) {
 	if toolIcon := launcherToolIcons[id]; toolIcon != nil {
 		ui.Image(c, toolIcon).Size(32, 32)
-	} else {
-		fg := colAccentStr
-		switch id {
-		case "screenshot":
-			fg = ui.Hex("#ffac86")
-			if !c.Theme().Dark {
-				fg = ui.Hex("#b64a1a")
-			}
-		case "image-compress":
-			fg = colSuccess
-		case "websearch":
-			fg = ui.Hex("#ffcf79")
-			if !c.Theme().Dark {
-				fg = ui.Hex("#966009")
-			}
-		}
-		iconTile(c, homeFeatureIcon(id), 32, 9, fg.Alpha(0.12), fg)
+		return
 	}
-}
-
-// homeFeatureIcon 给没有品牌图标的卡片选一个线性图标。
-func homeFeatureIcon(id string) string {
-	switch id {
-	case "files":
-		return "file"
-	case "websearch":
-		return "language"
-	case "image-compress":
-		return "image-compress"
-	case "translate", "screenshot", "keyboard", "provider":
-		return id
+	if id != "keyboard" && id != "provider" {
+		id = "app"
 	}
-	return "app"
+	iconTile(c, id, 32, 9, colAccentStr.Alpha(0.12), colAccentStr)
 }
 
 // homeFeatureTriggerPill 在功能卡片底部外显唤起方式：有快捷键的显示
@@ -1431,11 +1404,17 @@ func builtinCommandRow(c *ui.Context, commands []string, desc string) {
 	})
 }
 
-// 启动项卡片使用的品牌图标，没有时退回通用线性图标。
+// 功能卡片和设置弹框共用彩色图标，启动器的项目搜索也复用品牌图标。
 var launcherToolIcons = map[string]ui.ImageSource{
-	"vscode": vscodeIcon,
-	"fork":   forkIcon,
-	"trae":   traeIcon,
+	"translate":      ui.MustParseSVG(translateSVG),
+	"screenshot":     ui.MustParseSVG(screenshotSVG),
+	"image-compress": ui.MustParseSVG(imageCompressSVG),
+	"websearch":      ui.MustParseSVG(webSearchSVG),
+	"apps":           ui.MustParseSVG(appsSVG),
+	"files":          ui.MustParseSVG(filesSVG),
+	"vscode":         vscodeIcon,
+	"fork":           forkIcon,
+	"trae":           traeIcon,
 }
 
 // launcherSourceBadge 返回启动项卡片标题行上的状态标签。检测中、配置
