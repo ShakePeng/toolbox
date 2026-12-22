@@ -1,0 +1,44 @@
+CHANGELOG.md
+  s_078b1acda4ae2e::t_5fec0a589383e8 3-8
+resources/features/image-compress.svg
+  s_078b1acda4ae2e::t_37c1262588088b 2-14,19-31
+  s_078b1acda4ae2e::t_e5b062c9b740ad 1,15-18
+resources/features/translate.svg
+  s_078b1acda4ae2e::t_37c1262588088b 2-14,19-24
+  s_078b1acda4ae2e::t_e5b062c9b740ad 1,15-18
+resources/features/files.svg
+  s_078b1acda4ae2e::t_e5b062c9b740ad 1,15-18
+  s_078b1acda4ae2e::t_37c1262588088b 2-14,19-30
+icons.go
+  s_078b1acda4ae2e::t_5fec0a589383e8 14-28
+resources/features/apps.svg
+  s_078b1acda4ae2e::t_37c1262588088b 2-14,19-32
+  s_078b1acda4ae2e::t_e5b062c9b740ad 1,15-18
+mygo.json
+  s_078b1acda4ae2e::t_5fec0a589383e8 4
+resources/features/screenshot.svg
+  s_078b1acda4ae2e::t_e5b062c9b740ad 1,15-18
+  s_078b1acda4ae2e::t_37c1262588088b 2-14,19-30
+launcher.go
+  s_078b1acda4ae2e::t_4c2b7ad143c189 1415-1417
+  s_078b1acda4ae2e::t_5fec0a589383e8 1133,1135-1136,1138,1407,1409-1414
+resources/features/websearch.svg
+  s_078b1acda4ae2e::t_e5b062c9b740ad 1,15-18
+  s_078b1acda4ae2e::t_37c1262588088b 2-14,19-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "9189c92ebf4b159d24c14a2f0de196f021409ccf",
+  "prompts": {},
+  "sessions": {
+    "s_078b1acda4ae2e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c32-a734-7fd3-89cc-a831ebdf2f64",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
