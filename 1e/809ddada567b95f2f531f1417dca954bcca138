@@ -1,0 +1,72 @@
+launcher_search.go
+  s_078b1acda4ae2e::t_7b4e35f8dadedf 7,10,83-87,89,93-94,97,100-102,104-105,116,118-119,157,173,214,219-224,227-229
+  s_078b1acda4ae2e::t_c515ad3e2efb39 107-110
+  s_078b1acda4ae2e::t_1ea0a90fdbfae9 88,90-92,95-96,98-99,103,106,111-115,117,120,218,225-226
+launcher_test.go
+  s_078b1acda4ae2e::t_224543bc8ecea3 288,294
+  s_078b1acda4ae2e::t_0599a7420fcaf3 245-287,289-293,295-299
+  s_078b1acda4ae2e::t_29efcef1a524b7 379
+  s_078b1acda4ae2e::t_fa689fec37673f 333-337,487-501
+logging_test.go
+  s_078b1acda4ae2e::t_9a02f1cbd75144 1-72
+launcher_search_test.go
+  s_078b1acda4ae2e::t_c515ad3e2efb39 35-36
+  s_078b1acda4ae2e::t_7b4e35f8dadedf 106,109
+  s_078b1acda4ae2e::t_0599a7420fcaf3 4-5,11-34,37-60
+  s_078b1acda4ae2e::t_12205f480d8166 61
+launcher_projects.go
+  s_078b1acda4ae2e::t_7b4e35f8dadedf 20,210,250
+  s_078b1acda4ae2e::t_29efcef1a524b7 291,294-300,309,313
+launcher_commands_test.go
+  s_078b1acda4ae2e::t_7c2412ca2c0f8a 7,27-32
+launcher_apps.go
+  s_078b1acda4ae2e::t_7b4e35f8dadedf 162
+launcher.go
+  s_078b1acda4ae2e::t_29efcef1a524b7 384-385,405-408,413,622-630,715,880,882,907-915,934,940,962-965
+  s_078b1acda4ae2e::t_a74d77818a10a2 957-958
+  s_078b1acda4ae2e::t_4870f367305aa8 279,402,650-658,838-852,855,859,887,1004-1006,1019-1023,1027-1030,1038
+  s_078b1acda4ae2e::t_1ea0a90fdbfae9 935-939
+logging.go
+  s_078b1acda4ae2e::t_237fdb15e789a7 48,83,117,122
+  s_078b1acda4ae2e::t_10851dea8fe6cb 4,7,10,13,20,23-31,45-47,49-82,84-116,118-121,123-134
+README.md
+  s_078b1acda4ae2e::t_c5136cccdb4995 10-11
+  s_078b1acda4ae2e::t_8a65b598c5bc53 12-13,43
+main.go
+  s_078b1acda4ae2e::t_8ca67f35661153 32,75,81,148,154-156,158-163
+trae_test.go
+  s_078b1acda4ae2e::t_a74d77818a10a2 8
+  s_078b1acda4ae2e::t_29efcef1a524b7 87
+model.go
+  s_078b1acda4ae2e::t_8ca67f35661153 39
+go.mod
+  s_078b1acda4ae2e::t_7b4e35f8dadedf 11
+launcher_commands.go
+  s_078b1acda4ae2e::t_7c2412ca2c0f8a 118-119,122,133-136
+CHANGELOG.md
+  s_078b1acda4ae2e::t_8a65b598c5bc53 5-6,9-12,16-22
+  s_078b1acda4ae2e::t_c5136cccdb4995 7-8
+app.go
+  s_078b1acda4ae2e::t_385b4086605f08 267
+  s_078b1acda4ae2e::t_3f72de2fbfde3f 274,284,289-292,827,830,833,835
+  s_078b1acda4ae2e::t_2ed73a94f181b6 285-288,293-296
+  s_078b1acda4ae2e::t_8ca67f35661153 21,220,297,516-530,534,536,538-547,572
+go.sum
+  s_078b1acda4ae2e::t_892462132b9d76 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "1e809ddada567b95f2f531f1417dca954bcca138",
+  "prompts": {},
+  "sessions": {
+    "s_078b1acda4ae2e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c32-a734-7fd3-89cc-a831ebdf2f64",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
