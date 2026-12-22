@@ -32,6 +32,7 @@ type app struct {
 
 	draft     *providerDraft
 	aiDraft   *aiSupplierDraft
+	aiTest    *supplierTest
 	recording string
 	// configModal 表示功能配置弹窗打开的类型：translate / screenshot / launcher-hotkey，
 	// 空串表示没有打开。截图和翻译不再有独立页面，配置都收进弹窗。

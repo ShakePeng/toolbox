@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
@@ -42,6 +44,9 @@ type translationSession struct {
 
 	// reqID 用来丢弃过期请求：连续划词时只让最后一次的结果上屏。
 	reqID  int
+	cancel context.CancelFunc
+	ctx    context.Context
+	cache  []translationEntry
 	closed bool
 
 	editor ui.Handle
@@ -75,6 +80,7 @@ func newTranslationSession(a *app) *translationSession {
 	})
 	s.win.OnClose(func(e *mygo.CloseEvent) {
 		if s.app.quitting {
+			s.stopRequests()
 			s.closed = true
 			return
 		}
@@ -111,7 +117,7 @@ func (s *translationSession) present() {
 // showNotice 在浮窗里展示一条失败原因。allowEdit 为 true 时直接进入
 // 原文编辑态，用户可以手动输入要翻译的内容。
 func (s *translationSession) showNotice(msg string, allowEdit bool) {
-	s.reqID++
+	s.stopRequests()
 	s.source = ""
 	s.sourceEdit = ""
 	s.pref = s.app.settings.TargetLang
@@ -134,85 +140,119 @@ func (s *translationSession) showNotice(msg string, allowEdit bool) {
 // startRequests 为当前原文并发请求所有已启用的服务。
 // 每张卡片独立更新，先完成的服务先显示。
 func (s *translationSession) startRequests() {
-	s.reqID++
-	id := s.reqID
+	s.stopRequests()
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	usable := translationProviders(s.app.resolvedProviders())
 	s.results = make([]translationResult, len(usable))
 	for i, p := range usable {
-		s.results[i] = translationResult{
-			ProviderID: p.ID,
-			Name:       p.Name,
-			Kind:       p.Kind,
-			Model:      p.Model,
-			Loading:    true,
-		}
+		s.request(i, p, false)
 	}
-
-	text, target := s.source, s.target
 	s.fitHeight()
 	s.refresh()
+}
 
-	for i, p := range usable {
-		i, p := i, p
-		go func() {
-			r := translateOne(p, text, target)
-			s.win.Update(func() {
-				if s.closed || s.reqID != id {
-					return
-				}
-				if i < len(s.results) {
-					s.results[i] = r
-				}
-				s.fitHeight()
-			})
-		}()
+func (s *translationSession) stopRequests() {
+	s.reqID++
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
 	}
 }
 
-// retry 只重试一张失败的卡片。
-func (s *translationSession) retry(idx int) {
-	if idx < 0 || idx >= len(s.results) {
-		return
-	}
-	p, ok := s.providerByID(s.results[idx].ProviderID)
-	if !ok {
-		return
-	}
-	id := s.reqID
-	text, target := s.source, s.target
-	s.results[idx].Loading = true
-	s.results[idx].Err = ""
-	s.results[idx].Text = ""
-	s.fitHeight()
-	s.refresh()
+// 缓存仅在浮窗会话内使用，按模型、供应商及凭据隔离，不保留原文和密钥。
+type translationKey struct {
+	supplier, base, model, target string
+	keyHash, sourceHash           [32]byte
+}
 
-	go func() {
-		r := translateOne(p, text, target)
-		s.win.Update(func() {
-			if s.closed || s.reqID != id {
+type translationEntry struct {
+	key     translationKey
+	text    string
+	expires time.Time
+}
+
+func (s *translationSession) cached(key translationKey) string {
+	for _, entry := range s.cache {
+		if entry.key == key && time.Now().Before(entry.expires) {
+			return entry.text
+		}
+	}
+	return ""
+}
+
+func (s *translationSession) remember(key translationKey, r translationResult) {
+	if r.Kind != "openai-compatible" || r.Err != "" || r.Loading || r.Text == "" || len(r.Text) > 16384 {
+		return
+	}
+	now := time.Now()
+	kept := s.cache[:0]
+	for _, entry := range s.cache {
+		if entry.key != key && now.Before(entry.expires) {
+			kept = append(kept, entry)
+		}
+	}
+	if len(kept) >= 32 {
+		kept = kept[1:]
+	}
+	s.cache = append(kept, translationEntry{key, r.Text, now.Add(10 * time.Minute)})
+}
+
+func (s *translationSession) request(i int, p Provider, retry bool) {
+	text, target := s.source, s.target
+	r := translationResult{ProviderID: p.ID, Name: p.Name, Kind: p.Kind, Model: p.Model, Loading: true}
+	var key translationKey
+	if p.Kind == "openai-compatible" {
+		key = translationKey{p.SupplierID, p.BaseURL, p.Model, target, sha256.Sum256([]byte(p.Credentials["apiKey"])), sha256.Sum256([]byte(text))}
+		if !retry {
+			if hit := s.cached(key); hit != "" {
+				r.Text, r.Loading, r.Cached = hit, false, true
+				s.results[i] = r
 				return
 			}
-			for i := range s.results {
-				if s.results[i].ProviderID == r.ProviderID {
-					s.results[i] = r
+		}
+	}
+	s.results[i] = r
+	ctx, id := s.ctx, s.reqID
+	go func() {
+		result := translateOne(ctx, p, text, target, func(part string) {
+			s.win.Update(func() {
+				if s.closed || id != s.reqID || !s.results[i].Loading {
+					return
 				}
+				s.results[i].Text = part
+				s.fitHeight()
+			})
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		s.win.Update(func() {
+			if s.closed || id != s.reqID {
+				return
 			}
+			s.results[i] = result
+			s.remember(key, result)
 			s.fitHeight()
 		})
 	}()
 }
 
-func (s *translationSession) providerByID(id string) (Provider, bool) {
-	for _, p := range s.app.providers {
-		if p.ID == id {
-			return p, true
+func (s *translationSession) retry(idx int) {
+	if idx < 0 || idx >= len(s.results) || s.results[idx].Loading {
+		return
+	}
+	for _, p := range translationProviders(s.app.resolvedProviders()) {
+		if p.ID == s.results[idx].ProviderID {
+			s.request(idx, p, true)
+			s.fitHeight()
+			s.refresh()
+			return
 		}
 	}
-	return Provider{}, false
 }
 
 func (s *translationSession) copyResult(idx int) {
-	if idx < 0 || idx >= len(s.results) || s.results[idx].Text == "" {
+	if idx < 0 || idx >= len(s.results) || s.results[idx].Loading || s.results[idx].Text == "" {
 		return
 	}
 	mygo.Clipboard.WriteText(s.results[idx].Text)
@@ -234,7 +274,7 @@ func (s *translationSession) copyResult(idx int) {
 
 func (s *translationSession) firstSuccess() (int, bool) {
 	for i, r := range s.results {
-		if r.Err == "" && r.Text != "" {
+		if !r.Loading && r.Err == "" && r.Text != "" {
 			return i, true
 		}
 	}
@@ -292,6 +332,7 @@ func (s *translationSession) hide() {
 	if s.win == nil || s.closed {
 		return
 	}
+	s.stopRequests()
 	s.win.Hide()
 }
 
@@ -342,7 +383,7 @@ func (s *translationSession) fitHeight() {
 }
 
 func resultCardHeight(r translationResult) int {
-	if r.Loading || r.Err != "" || r.Text == "" {
+	if r.Err != "" || r.Text == "" {
 		return 88
 	}
 	// 66 = 上下 padding + 服务标题行 + 译文上边距；实测单行卡片约 90。
@@ -613,7 +654,7 @@ func (s *translationSession) resultCard(c *ui.Context, idx int) {
 		})
 
 		switch {
-		case r.Loading:
+		case r.Loading && r.Text == "":
 			ui.Row(c).Margin(9, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Spinner(c)
 				ui.Text(c, "翻译中…").FontSize(12).TextColor(colTextMuted)
@@ -632,7 +673,13 @@ func (s *translationSession) resultCard(c *ui.Context, idx int) {
 }
 
 func (s *translationSession) resultMeta(r translationResult) string {
+	if r.Cached {
+		return s.target + " · 缓存"
+	}
 	if r.Loading {
+		if r.Text != "" {
+			return "翻译中…"
+		}
 		if r.Model != "" {
 			return r.Model
 		}

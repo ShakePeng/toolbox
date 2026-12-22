@@ -87,6 +87,101 @@ func (d *aiSupplierDraft) selectedModels() []string {
 	return out
 }
 
+// 测试复用翻译请求，只发送固定短句，不读取剪贴板。
+type supplierTest struct {
+	id, base, key, model string
+	draft                *aiSupplierDraft
+	result               string
+}
+
+func (t *supplierTest) run(proxy bool) (result string) {
+	if t.base == "" {
+		return "请先填写 Base URL"
+	}
+	if t.key == "" {
+		return "请先填写 API Key"
+	}
+	if t.model == "" {
+		return "请先选择模型"
+	}
+	start := time.Now()
+	defer func() { result += fmt.Sprintf(" · %d ms", time.Since(start).Milliseconds()) }()
+	ctx, cancel := context.WithTimeout(context.Background(), translateTimeout)
+	defer cancel()
+	p := Provider{BaseURL: t.base, Model: t.model, Credentials: map[string]string{"apiKey": t.key}}
+	_, err := translateOpenAI(ctx, translationClient(proxy), p, "Hello", "zh-CN", nil)
+	if err == nil {
+		return t.model + " 测试通过"
+	}
+	// 服务端错误正文可能回显密钥，只展示状态码和本地提示。
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "测试超时，请稍后重试"
+	case strings.HasPrefix(err.Error(), "HTTP 401"), strings.HasPrefix(err.Error(), "HTTP 403"):
+		return "测试失败，请检查 API Key 和模型权限"
+	case strings.HasPrefix(err.Error(), "HTTP 429"):
+		return "测试失败，请检查额度或稍后重试"
+	}
+	return t.model + " 测试失败，请检查地址、网络和模型"
+}
+
+func (a *app) supplierTestButton(c *ui.Context, s AISupplier, d *aiSupplierDraft) {
+	t := &supplierTest{id: s.ID, base: strings.TrimSpace(s.BaseURL), key: strings.TrimSpace(s.APIKey), draft: d}
+	if len(s.Models) > 0 {
+		t.model = strings.TrimSpace(s.Models[0])
+	}
+	label := "测试"
+	busy := a.aiTest != nil && a.aiTest.result == ""
+	if busy && a.aiTest.id == t.id && a.aiTest.draft == d {
+		label = "测试中…"
+	}
+	name := "测试 " + s.Name
+	if d != nil {
+		name = "测试当前配置"
+	}
+	if !ghostBtn(c, label).Disabled(busy).Label(name).Tooltip("发送一次翻译请求，可能产生费用。模型：" + t.model).Clicked() {
+		return
+	}
+	a.aiTest = t
+	proxy := false
+	for _, p := range a.providers {
+		if s.ID != "" && p.Kind == "openai-compatible" && p.SupplierID == s.ID {
+			proxy = p.UseSystemProxy
+			break
+		}
+	}
+	if a.win == nil {
+		t.result = t.run(proxy)
+		return
+	}
+	go func() {
+		result := t.run(proxy)
+		a.win.Update(func() { t.result = result })
+	}()
+}
+
+func (a *app) supplierTestResult(c *ui.Context, s AISupplier, d *aiSupplierDraft) {
+	t := a.aiTest
+	if t == nil || t.id != s.ID || t.draft != d {
+		return
+	}
+	model := ""
+	if len(s.Models) > 0 {
+		model = strings.TrimSpace(s.Models[0])
+	}
+	if t.base != strings.TrimSpace(s.BaseURL) || t.key != strings.TrimSpace(s.APIKey) || t.model != model {
+		a.aiTest = nil
+		return
+	}
+	if t.result != "" {
+		color := colDanger
+		if strings.HasPrefix(t.result, t.model+" 测试通过 · ") {
+			color = colAccentStr
+		}
+		ui.Text(c, t.result).FontSize(12).TextColor(color)
+	}
+}
+
 // ---------------- 获取模型 ----------------
 
 // fetchAISupplierModels 允许测试替换，默认请求 OpenAI 兼容的 /models。
@@ -241,6 +336,7 @@ func (a *app) aiSupplierCard(c *ui.Context, i int) {
 				pill(c, "未配置模型", colBgSoft, colTextSoft)
 			}
 			ui.Spacer(c)
+			a.supplierTestButton(c, *s, nil)
 			if ghostBtn(c, "编辑").Label("编辑 " + s.Name).Clicked() {
 				a.openAISupplier(i)
 			}
@@ -248,10 +344,18 @@ func (a *app) aiSupplierCard(c *ui.Context, i int) {
 				a.removeAISupplier(i)
 			}
 		})
+		a.supplierTestResult(c, *s, nil)
 	})
 }
 
 // ---------------- 编辑弹窗 ----------------
+
+func (a *app) closeAISupplier() {
+	if a.aiTest != nil && a.aiTest.draft != nil {
+		a.aiTest = nil
+	}
+	a.aiDraft = nil
+}
 
 func (a *app) openAISupplier(i int) {
 	if i >= 0 && i < len(a.settings.AISuppliers) {
@@ -305,13 +409,16 @@ func (a *app) saveAISupplier() {
 		a.toast("保存失败：" + err.Error())
 		return
 	}
-	a.aiDraft = nil
+	a.closeAISupplier()
 	a.toast(name + "：已保存")
 }
 
 func (a *app) removeAISupplier(i int) {
 	if i < 0 || i >= len(a.settings.AISuppliers) {
 		return
+	}
+	if a.aiTest != nil && a.aiTest.id == a.settings.AISuppliers[i].ID {
+		a.aiTest = nil
 	}
 	name := a.settings.AISuppliers[i].Name
 	a.settings.AISuppliers = append(a.settings.AISuppliers[:i], a.settings.AISuppliers[i+1:]...)
@@ -372,13 +479,15 @@ func (a *app) aiSupplierModal(c *ui.Context) {
 					FontSize(11).TextColor(colTextMuted)
 			})
 
+			draft := AISupplier{ID: d.ID, Name: d.Name, BaseURL: d.BaseURL, APIKey: d.APIKey, Models: d.selectedModels()}
+			a.supplierTestResult(c, draft, d)
 			ui.Row(c).AlignItems(ui.Center).Gap(18).Children(func() {
 				ui.Checkbox(c, &d.Enabled, "启用此供应商")
 				ui.Spacer(c)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					// 同 provider 编辑弹窗：取消从 ghost 升到实底，三档按钮一行对齐。
+					a.supplierTestButton(c, draft, d)
 					if secondaryBtn(c, "取消").Clicked() {
-						a.aiDraft = nil
+						a.closeAISupplier()
 					}
 					if primaryBtn(c, "保存").Clicked() {
 						a.saveAISupplier()
@@ -388,7 +497,7 @@ func (a *app) aiSupplierModal(c *ui.Context) {
 		})
 	})
 	if !open {
-		a.aiDraft = nil
+		a.closeAISupplier()
 	}
 }
 

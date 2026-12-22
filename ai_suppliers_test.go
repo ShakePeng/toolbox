@@ -1,9 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -204,5 +209,53 @@ func TestAISupplierNavAlwaysVisible(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("AI供应商") {
 		t.Fatalf("侧栏应始终显示 AI供应商，实际文本：%q", tt.Texts())
+	}
+}
+
+func TestAISupplierTestButton(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Model string }
+		if r.URL.Path != "/v1/chat/completions" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test-key" || json.NewDecoder(r.Body).Decode(&request) != nil || request.Model != "first" {
+			t.Error("测试请求应使用供应商配置和首个模型")
+			w.WriteHeader(400)
+			return
+		}
+		io.WriteString(w, `{"choices":[{"message":{"content":"你好"}}]}`)
+	}))
+	defer srv.Close()
+	a := newTestApp()
+	a.section = "ai"
+	a.settings.AISuppliers = []AISupplier{{ID: "demo", Name: "示例", BaseURL: srv.URL + "/v1", APIKey: "test-key", Models: []string{"first", "second"}}}
+	tt := ui.NewTester(a.view, 1080, 760)
+	if tt.Click("测试 示例") != nil || a.aiTest == nil || !strings.HasPrefix(a.aiTest.result, "first 测试通过 · ") || !strings.HasSuffix(a.aiTest.result, " ms") {
+		t.Fatalf("卡片测试未通过 %v", tt.Texts())
+	}
+	a.openAISupplier(0)
+	a.aiDraft.APIKey = ""
+	tt = ui.NewTester(a.view, 1080, 760)
+	if tt.Click("测试当前配置") != nil || !tt.HasText("请先填写 API Key") {
+		t.Fatalf("应测试未保存的配置 %v", tt.Texts())
+	}
+}
+
+func TestAISupplierTestErrors(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{401, "测试失败，请检查 API Key 和模型权限"},
+		{429, "测试失败，请检查额度或稍后重试"},
+		{200, "demo 测试失败，请检查地址、网络和模型"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+			io.WriteString(w, `{"choices":[],"detail":"test-key"}`)
+		}))
+		probe := supplierTest{base: srv.URL, key: "test-key", model: "demo"}
+		got := probe.run(false)
+		srv.Close()
+		if !strings.HasPrefix(got, tc.want+" · ") || !strings.HasSuffix(got, " ms") {
+			t.Errorf("HTTP %d 返回 %q", tc.status, got)
+		}
 	}
 }
