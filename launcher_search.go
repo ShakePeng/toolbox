@@ -77,6 +77,7 @@ func (k launcherKind) label() string {
 // launcherAppEntry 缓存应用的小写字段，避免每次按键重复转换。
 type launcherAppEntry struct {
 	app       mygo.InstalledApp
+	subtitle  string
 	nameLower string
 	pathLower string
 	altLower  string
@@ -160,7 +161,7 @@ func launcherFilter(query string, src launcherSources, limit int) []launcherItem
 			items = append(items, launcherItem{
 				kind:     launcherKindApp,
 				title:    a.app.Name,
-				subtitle: launcherAppSubtitle(a.app),
+				subtitle: a.subtitle,
 				path:     a.app.Path,
 				app:      a.app,
 				score:    score,
@@ -328,7 +329,7 @@ func launcherAppSubtitle(app mygo.InstalledApp) string {
 	p := app.Path
 	const shellPrefix = `shell:AppsFolder\`
 	if strings.HasPrefix(p, shellPrefix) {
-		return strings.TrimPrefix(p, shellPrefix)
+		return launcherShellSubtitle(strings.TrimPrefix(p, shellPrefix))
 	}
 	if dir := filepath.Dir(p); dir != "." && dir != string(filepath.Separator) {
 		return dir
