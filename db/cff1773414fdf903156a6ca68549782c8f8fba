@@ -1,0 +1,61 @@
+home_cards_test.go
+  s_01ab4a877d6ea5::t_49c337b48b1898 19
+launcher_commands.go
+  s_01ab4a877d6ea5::t_06b9d06f7fc80d 15,145-146
+  s_7b897ac99c4221::t_9d275022ed014e 43-46
+  s_7b897ac99c4221::t_4c765999f97417 143-144
+CHANGELOG.md
+  s_7b897ac99c4221::t_e811d25dcf5ce8 3-12
+launcher_commands_test.go
+  s_01ab4a877d6ea5::t_49c337b48b1898 15-18
+launcher_hints.go
+  s_01ab4a877d6ea5::t_06b9d06f7fc80d 26
+README.md
+  s_7b897ac99c4221::t_4c765999f97417 16
+chat.go
+  s_7b897ac99c4221::t_9d275022ed014e 9-10,12-41
+  s_7b897ac99c4221::t_6d52016eedc873 11
+  s_01ab4a877d6ea5::t_06b9d06f7fc80d 1-8,42
+file_diff.go
+  s_7b897ac99c4221::t_6d52016eedc873 152
+main.go
+  s_01ab4a877d6ea5::t_49c337b48b1898 150
+  s_7b897ac99c4221::t_6d52016eedc873 87
+app.go
+  s_7b897ac99c4221::t_6d52016eedc873 69
+mygo.json
+  s_7b897ac99c4221::t_e811d25dcf5ce8 4
+launcher.go
+  s_7b897ac99c4221::t_9d275022ed014e 1125,1261
+  s_01ab4a877d6ea5::t_1794afcd938eb3 1257-1258
+  s_01ab4a877d6ea5::t_06b9d06f7fc80d 1260,1262-1264,1311-1312,1542
+  s_7b897ac99c4221::t_4c765999f97417 280-281
+  s_01ab4a877d6ea5::t_49c337b48b1898 282-286,955-958
+icons.go
+  s_01ab4a877d6ea5::t_525113efd66316 31,34,36-37,39
+  s_01ab4a877d6ea5::t_95b55a75a34c92 33,38,40-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "dbcff1773414fdf903156a6ca68549782c8f8fba",
+  "prompts": {},
+  "sessions": {
+    "s_01ab4a877d6ea5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a0c4-8c50-7b53-a261-842559b9da56",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    },
+    "s_7b897ac99c4221": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ff971f8e-b424-4e12-a8d8-7164ad25d5b2",
+        "model": "workbuddy/deepseek-v4.1-flash"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
