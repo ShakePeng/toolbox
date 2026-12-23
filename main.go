@@ -81,6 +81,14 @@ func (a *app) ready() {
 		a.closeMain()
 	})
 
+	mygo.App.OnActivate(func(_ bool) {
+		if !a.quitting && a.compressor != nil && a.compressor.open {
+			if a.compressor.win.IsMinimized() {
+				a.compressor.win.Restore()
+			}
+			a.compressor.win.Focus()
+		}
+	})
 	a.setUpTray()
 	a.registerHotkeys()
 	a.watchUpdates()
@@ -134,8 +142,7 @@ func (a *app) watchUpdates() {
 	a.refreshUpdateState()
 }
 
-// showMain 打开主窗口，同时恢复 Dock 图标：本应用常驻菜单栏，
-// Dock 只在主窗口开着时出现，避免留下一个点了没反应的图标。
+// 功能中心和图片压缩共用一个 Dock 图标。
 func (a *app) showMain() {
 	if a.win == nil {
 		return
@@ -160,7 +167,9 @@ func (a *app) closeMain() {
 		return
 	}
 	a.win.Hide()
-	mygo.App.Dock.Hide()
+	if a.compressor == nil || !a.compressor.open {
+		mygo.App.Dock.Hide()
+	}
 }
 
 func (a *app) setUpTray() {

@@ -77,6 +77,8 @@ type imageCompressItem struct {
 // imageCompressSession 只从主线程修改队列；后台任务拿到的是设置和路径快照，
 // 返回时必须匹配 ID 与 Generation，避免重试/移除后的旧结果污染新任务。
 type imageCompressSession struct {
+	open    bool
+	pinned  bool
 	app     *app
 	win     *mygo.Window
 	ctx     context.Context
@@ -122,8 +124,7 @@ func (a *app) showImageCompressor() {
 		return
 	}
 	if a.compressor != nil {
-		a.compressor.win.Show()
-		a.compressor.win.Focus()
+		a.compressor.show()
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -141,14 +142,41 @@ func (a *app) showImageCompressor() {
 			return
 		}
 		e.PreventDefault()
-		s.win.Hide()
+		s.hide()
 	})
 	// 额度刷新只挂在「窗口变成可见」这一下：OnShow 只在不可见→可见时触发，
 	// 反复 Show 已打开的窗口不会重复请求。距上次刷新没超过设定间隔时这里什么都不做。
 	s.win.OnShow(func() { s.refreshQuotaIfDue() })
 	a.compressor = s
+	s.show()
+}
+
+func (s *imageCompressSession) show() {
+	s.open = true
+	mygo.App.Dock.Show()
+	if s.win.IsMinimized() {
+		s.win.Restore()
+	}
 	s.win.Show()
 	s.win.Focus()
+}
+
+func (s *imageCompressSession) hide() {
+	s.open = false
+	s.win.Hide()
+	if s.pinned {
+		s.setPinned(false)
+	}
+	if !s.app.win.IsVisible() && !s.app.win.IsMinimized() {
+		mygo.App.Dock.Hide()
+	}
+}
+
+func (s *imageCompressSession) setPinned(pinned bool) {
+	s.pinned = pinned
+	if s.win != nil {
+		s.win.SetAlwaysOnTop(pinned)
+	}
 }
 
 // afterImageCompressToggle 同步启动器命令；关闭时连已打开的窗口一起收起。
@@ -158,7 +186,7 @@ func (a *app) afterImageCompressToggle() {
 		return
 	}
 	if !a.settings.ImageCompress.Enabled && a.compressor != nil {
-		a.compressor.win.Hide()
+		a.compressor.hide()
 	}
 	if a.launcher != nil {
 		a.launcher.sourcesChanged()
@@ -893,6 +921,13 @@ func (s *imageCompressSession) header(c *ui.Context) {
 		}
 		s.engineButton(c, "tinypng", "TinyPNG 云")
 		s.engineButton(c, "local", "本地压缩")
+		pinLabel := "窗口置顶"
+		if s.pinned {
+			pinLabel = "取消置顶"
+		}
+		if tinyIconBtn(c, "tiny-pin", "pin", pinLabel, s.pinned).Clicked() {
+			s.setPinned(!s.pinned)
+		}
 		// 设置入口只显示齿轮图标；文字保留为无障碍名和 Tooltip，不占按钮宽度。
 		settings := ui.Button(c.Key("tiny-settings"), "").Label("压缩设置").Tooltip("压缩设置").
 			Size(tinyBtnHeight, tinyBtnHeight).Padding(0).Radius(tinyBtnRadius).Background(colBg).Border(1, colLine)

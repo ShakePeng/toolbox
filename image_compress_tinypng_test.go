@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,7 +65,10 @@ func TestTinyPNGKeyRotationAndUsage(t *testing.T) {
 
 func TestTinyPNGResizeTransform(t *testing.T) {
 	var server *httptest.Server
-	resizeSeen := false
+	var resized bytes.Buffer
+	if err := png.Encode(&resized, image.NewRGBA(image.Rect(0, 0, 39, 20))); err != nil {
+		t.Fatal(err)
+	}
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/shrink":
@@ -73,21 +79,21 @@ func TestTinyPNGResizeTransform(t *testing.T) {
 			})
 		case "/original":
 			if r.Method != http.MethodPost {
-				t.Fatalf("缩放应 POST 到 output.url，实际 %s", r.Method)
+				t.Errorf("缩放应 POST 到 output.url，实际 %s", r.Method)
 			}
 			var body map[string]map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatal(err)
+				t.Error(err)
+				return
 			}
 			if body["resize"]["width"] != float64(40) || body["resize"]["height"] != float64(20) {
-				t.Fatalf("缩放参数不正确：%+v", body)
+				t.Errorf("缩放参数不正确：%+v", body)
 			}
-			resizeSeen = true
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"output": map[string]any{"url": server.URL + "/resized", "width": 40, "height": 20},
-			})
-		case "/resized":
-			_, _ = w.Write([]byte("resized"))
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Image-Width", "39")
+			w.Header().Set("Image-Height", "20")
+			w.Header().Set("Compression-Count", "8")
+			_, _ = w.Write(resized.Bytes())
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -102,8 +108,8 @@ func TestTinyPNGResizeTransform(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !resizeSeen || string(result.Data) != "resized" || result.Width != 40 || result.Height != 20 {
-		t.Fatalf("云端缩放未生效：%+v, resize=%v", result, resizeSeen)
+	if !bytes.Equal(result.Data, resized.Bytes()) || result.Usage != 8 || result.Width != 39 || result.Height != 20 {
+		t.Fatalf("云端缩放未生效：%+v", result)
 	}
 }
 

@@ -161,14 +161,8 @@ func (t *tinyPNGCompressor) compressWithKey(ctx context.Context, input []byte, f
 		targetW, targetH := scaledSize(reply.Input.Width, reply.Input.Height, opts.MaxEdge)
 		if targetW != reply.Input.Width || targetH != reply.Input.Height {
 			resized, err := t.resize(ctx, outputURL, key, targetW, targetH)
-			if err != nil {
-				return imageCompressResult{}, false, err
-			}
-			outputURL = resized.Output.URL
-			width, height = resized.Output.Width, resized.Output.Height
-			if width == 0 || height == 0 {
-				width, height = targetW, targetH
-			}
+			resized.Usage = max(usage, resized.Usage)
+			return resized, false, err
 		}
 	}
 	data, err := t.download(ctx, outputURL, key)
@@ -245,29 +239,39 @@ func (t *tinyPNGCompressor) probeUsageWithKey(ctx context.Context, key string) (
 	return usage, false, nil
 }
 
-func (t *tinyPNGCompressor) resize(ctx context.Context, url, key string, width, height int) (tinyPNGReply, error) {
+func (t *tinyPNGCompressor) resize(ctx context.Context, url, key string, width, height int) (imageCompressResult, error) {
 	body, _ := json.Marshal(map[string]any{
 		"resize": map[string]any{"method": "fit", "width": width, "height": height},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return tinyPNGReply{}, err
+		return imageCompressResult{}, err
 	}
 	req.SetBasicAuth("api", key)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return tinyPNGReply{}, fmt.Errorf("TinyPNG 缩放失败：%w", err)
+		return imageCompressResult{}, fmt.Errorf("TinyPNG 缩放失败：%w", err)
 	}
 	defer resp.Body.Close()
-	var reply tinyPNGReply
-	if err := decodeTinyPNGReply(resp.Body, &reply); err != nil {
-		return tinyPNGReply{}, err
+	// 缩放成功直接返回图片，只有上传接口才返回下载地址。
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return imageCompressResult{}, fmt.Errorf("TinyPNG 缩放失败：%s", resp.Status)
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 || reply.Output.URL == "" {
-		return tinyPNGReply{}, fmt.Errorf("TinyPNG 缩放失败：%s", resp.Status)
+	data, err := readTinyPNGImage(resp.Body)
+	if err != nil {
+		return imageCompressResult{}, err
 	}
-	return reply, nil
+	if !strings.HasPrefix(http.DetectContentType(data), "image/") {
+		return imageCompressResult{}, fmt.Errorf("TinyPNG 缩放结果不是图片")
+	}
+	w, _ := strconv.Atoi(resp.Header.Get("Image-Width"))
+	h, _ := strconv.Atoi(resp.Header.Get("Image-Height"))
+	if w > 0 && h > 0 {
+		width, height = w, h
+	}
+	usage, _ := strconv.Atoi(resp.Header.Get("Compression-Count"))
+	return imageCompressResult{Data: data, Width: width, Height: height, Usage: usage, KeyIndex: -1}, nil
 }
 
 func (t *tinyPNGCompressor) download(ctx context.Context, url, key string) ([]byte, error) {
@@ -284,7 +288,11 @@ func (t *tinyPNGCompressor) download(ctx context.Context, url, key string) ([]by
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("下载压缩结果失败：HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, tinyPNGMaxResponseSize+1))
+	return readTinyPNGImage(resp.Body)
+}
+
+func readTinyPNGImage(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, tinyPNGMaxResponseSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("读取压缩结果失败：%w", err)
 	}

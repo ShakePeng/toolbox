@@ -806,3 +806,17 @@ func TestImageCompressCommandConflict(t *testing.T) {
 		t.Errorf("未冲突的触发词不应报错：%q", reason)
 	}
 }
+
+func TestImageCompressPinToggle(t *testing.T) {
+	s := &imageCompressSession{app: newTestApp()}
+	tt := ui.NewTester(s.view, 1000, 760)
+	if s.pinned {
+		t.Fatal("默认不应置顶")
+	}
+	if err := tt.Click("窗口置顶"); err != nil || !s.pinned {
+		t.Fatalf("开启置顶失败 %v", err)
+	}
+	if err := tt.Click("取消置顶"); err != nil || s.pinned {
+		t.Fatalf("取消置顶失败 %v", err)
+	}
+}
