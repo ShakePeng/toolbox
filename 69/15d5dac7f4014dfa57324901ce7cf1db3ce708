@@ -1,0 +1,32 @@
+image_compress_tinypng.go
+  s_078b1acda4ae2e::t_6c673f1be62c2d 164-165,242,248,254,257-263,265-266,268-274,291-295
+image_compress_window.go
+  s_078b1acda4ae2e::t_86ad7cbe50716d 80-81,127,145,151-159,164-181,189,924-930
+image_compress_tinypng_test.go
+  s_078b1acda4ae2e::t_6c673f1be62c2d 4,8-9,68-71,82,86-87,90,92-96,111-112
+image_compress_window_test.go
+  s_078b1acda4ae2e::t_86ad7cbe50716d 809-822
+CHANGELOG.md
+  s_078b1acda4ae2e::t_6c673f1be62c2d 10-13
+  s_078b1acda4ae2e::t_86ad7cbe50716d 3-9
+mygo.json
+  s_078b1acda4ae2e::t_86ad7cbe50716d 4
+main.go
+  s_078b1acda4ae2e::t_86ad7cbe50716d 84-91,145,170-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "6915d5dac7f4014dfa57324901ce7cf1db3ce708",
+  "prompts": {},
+  "sessions": {
+    "s_078b1acda4ae2e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c32-a734-7fd3-89cc-a831ebdf2f64",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
