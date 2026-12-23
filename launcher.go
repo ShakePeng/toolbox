@@ -493,11 +493,11 @@ func (s *launcherSession) completeImageCompressCommand() {
 	s.rebuildResults()
 }
 
-// desiredHeight 让浮窗跟着结果数量伸缩：空查询只占搜索框，
+// desiredHeight 让浮窗跟着结果数量伸缩：空查询按提示行数计算，
 // 一两条结果就只占一两行，结果多时封顶在当前尺寸，超出的部分由 Scroll 承接。
 func (s *launcherSession) desiredHeight() int {
 	if strings.TrimSpace(s.query) == "" {
-		return launcherHeaderHeight
+		return s.app.launcherHints().height()
 	}
 	h := launcherHeaderHeight + launcherFooterHeight
 	if s.notice != "" {
@@ -524,15 +524,15 @@ const (
 )
 
 // planHeight 决定这次高度变化要不要立刻应用。窗口不可见、还没有应用过高度，
-// 以及「只有搜索框 ↔ 展开结果区」的切换都立即生效（后两者是用户预期的事件）；
+// 以及「提示区 ↔ 展开结果区」的切换都立即生效（后两者是用户预期的事件）；
 // 输入过程中结果行数的抖动一律合并到停顿之后。
-func planHeight(applied, pending, want int, visible bool) heightAction {
+func planHeight(hintHeight, applied, pending, want int, visible bool) heightAction {
 	switch {
 	case want == applied || want == pending:
 		return heightSkip
 	case !visible || applied == 0:
 		return heightApplyImmediate
-	case (applied == launcherHeaderHeight) != (want == launcherHeaderHeight):
+	case (applied == hintHeight) != (want == hintHeight):
 		return heightApplyImmediate
 	default:
 		return heightApplyDeferred
@@ -544,7 +544,7 @@ func (s *launcherSession) fitHeight() {
 		return
 	}
 	want := s.desiredHeight()
-	switch planHeight(s.appliedHeight, s.pendingHeight, want, s.win.IsVisible()) {
+	switch planHeight(s.app.launcherHints().height(), s.appliedHeight, s.pendingHeight, want, s.win.IsVisible()) {
 	case heightSkip:
 		return
 	case heightApplyImmediate:
@@ -765,8 +765,9 @@ func (s *launcherSession) view(c *ui.Context) {
 		ui.Column(c).Fill().Radius(launcherCornerRadius).
 			Background(colBg).Children(func() {
 			s.header(c)
-			// 没有输入时只保留搜索框，不展示结果列表、命令提示和底部状态。
-			if strings.TrimSpace(s.query) != "" {
+			if strings.TrimSpace(s.query) == "" {
+				s.hints(c)
+			} else {
 				s.body(c)
 				s.footer(c)
 			}
@@ -776,10 +777,7 @@ func (s *launcherSession) view(c *ui.Context) {
 
 func (s *launcherSession) header(c *ui.Context) {
 	header := ui.Row(c).Padding(14, 16).Gap(10).AlignItems(ui.Center)
-	// 有结果区域时才画分隔线；空查询时浮窗只剩搜索框，不能多出一条底线。
-	if strings.TrimSpace(s.query) != "" {
-		header.BorderWidth(0, 0, 1, 0).BorderColor(colLine)
-	}
+	header.BorderWidth(0, 0, 1, 0).BorderColor(colLine)
 	header.Children(func() {
 		ui.Icon(c, icon("launcher")).FontSize(20).TextColor(colAccentStr)
 		// 用无边框输入框，避免外层面板和搜索框各画一圈边框形成“双边框”。
@@ -997,6 +995,12 @@ func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
 	iconTile(c, name, 28, 8, colBgSoft, colTextSoft)
 }
 
+func launcherKey(c *ui.Context, text string) {
+	ui.Row(c).Height(22).Padding(0, 6).Center().Background(colBg).Radius(5).Border(1, colLine).Children(func() {
+		ui.Text(c, text).FontSize(12).TextColor(colTextSoft)
+	})
+}
+
 func (s *launcherSession) footer(c *ui.Context) {
 	ui.Row(c).Height(launcherFooterHeight).Background(colBgElevated).Padding(6, 18).AlignItems(ui.Center).Gap(8).
 		BorderWidth(1, 0, 0, 0).BorderColor(colLine).Children(func() {
@@ -1011,21 +1015,16 @@ func (s *launcherSession) footer(c *ui.Context) {
 				action = "执行"
 			}
 		}
-		key := func(text string) {
-			ui.Row(c).Height(22).Padding(0, 6).Center().Background(colBg).Radius(5).Border(1, colLine).Children(func() {
-				ui.Text(c, text).FontSize(12).TextColor(colTextSoft)
-			})
-		}
 		if len(s.results) > 0 {
-			key("↑")
-			key("↓")
+			launcherKey(c, "↑")
+			launcherKey(c, "↓")
 			ui.Text(c, "选择").FontSize(12).TextColor(colTextMuted)
 		}
 		ui.Text(c, s.statusLine()).TextAlign(ui.Center).Grow(1).MinWidth(0).FontSize(11).TextColor(colTextMuted).MaxLines(1)
-		key("Esc")
+		launcherKey(c, "Esc")
 		ui.Text(c, "关闭").FontSize(12).TextColor(colTextMuted)
 		if action != "" {
-			key("↵")
+			launcherKey(c, "↵")
 			ui.Text(c, action).FontSize(12).TextColor(colTextSoft)
 		}
 	})
@@ -1097,55 +1096,155 @@ func (a *app) disposeLauncher() {
 	a.launcher = nil
 }
 
-// homeFeature 是功能中心卡片里的一项。status 只给没有配置项的卡片用
-// （应用搜索、文件搜索），把加载/索引状态常显在描述下一行。
 type homeFeature struct {
 	id, title, desc, status string
 	on                      *bool
 	hasSettings             bool
 }
 
-// 窄窗口降为两列，给触发词和权限状态留出空间。
 func (a *app) homeFeaturesGroup(c *ui.Context) {
-	features := []homeFeature{
-		{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
-		{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
-		{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
-		{id: "diff", title: "文件对比", desc: "对比两个文件或两段文本"},
-		{id: "websearch", title: "网页搜索", desc: "用触发词切换搜索引擎", on: &a.settings.LauncherWebSearchEnabled, hasSettings: true},
-		{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
-		{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
-		{id: "vscode", title: "VS Code 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherVSCodeEnabled, hasSettings: true},
-		{id: "trae", title: "Trae 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherTraeEnabled, hasSettings: true},
-		{id: "fork", title: "Fork 快速打开", desc: "搜索并打开 Git 仓库", on: &a.settings.LauncherForkEnabled, hasSettings: true},
+	groups := []struct {
+		name  string
+		items []homeFeature
+	}{
+		{"效率工具", []homeFeature{
+			{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
+			{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
+			{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
+			{id: "diff", title: "文件对比", desc: "对比两个文件或两段文本"},
+		}},
+		{"搜索", []homeFeature{
+			{id: "websearch", title: "网页搜索", desc: "用触发词切换搜索引擎", on: &a.settings.LauncherWebSearchEnabled, hasSettings: true},
+			{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
+			{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
+		}},
+		{"开发工具", []homeFeature{
+			{id: "vscode", title: "VS Code 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherVSCodeEnabled, hasSettings: true},
+			{id: "trae", title: "Trae 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherTraeEnabled, hasSettings: true},
+			{id: "fork", title: "Fork 快速打开", desc: "搜索并打开 Git 仓库", on: &a.settings.LauncherForkEnabled, hasSettings: true},
+		}},
 	}
-	cols := 3
-	if a.contentWidth(c) < 720 {
-		cols = 2
+	query := strings.ToLower(strings.TrimSpace(a.featureQuery))
+	total, enabled := 0, 0
+	for i, group := range groups {
+		matches := group.items[:0]
+		for _, f := range group.items {
+			if query != "" && !strings.Contains(strings.ToLower(f.title+" "+a.homeFeatureTrigger(f)), query) {
+				continue
+			}
+			total++
+			if f.on == nil || *f.on {
+				enabled++
+			}
+			matches = append(matches, f)
+		}
+		groups[i].items = matches
 	}
-	ui.Column(c).Gap(12).Children(func() {
-		for i := 0; i < len(features); i += cols {
-			ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
-				for j := i; j < i+cols; j++ {
-					if j < len(features) {
-						a.homeFeatureCard(c, features[j])
-					} else {
-						// 占位与卡片保留相同的内边距和边框，确保末行等宽。
-						ui.Box(c).Padding(14).Border(1, ui.Transparent).Grow(1)
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+		tab := func(name string, count int) {
+			label := name
+			if label == "" {
+				label = "全部"
+			}
+			b := ui.Button(c.Key("filter-"+label), fmt.Sprintf("%s  %d", label, count)).Label(label).Height(32).Padding(0, 8).Radius(8).Border(0, ui.Transparent).Background(ui.Transparent).TextColor(colTextSoft)
+			if a.featureFilter == name {
+				b.Background(colAccentSoft).TextColor(colAccentStr).Bold()
+			}
+			if b.Clicked() {
+				a.featureFilter = name
+			}
+		}
+		tab("", total)
+		for _, group := range groups {
+			tab(group.name, len(group.items))
+		}
+		tab("已启用", enabled)
+		ui.Spacer(c)
+		ui.TextInput(c.Key("feature-search"), &a.featureQuery).Label("搜索功能").Placeholder("搜索功能或触发词").Width(190).Height(34)
+	})
+	found := false
+	for _, group := range groups {
+		if a.featureFilter != "" && a.featureFilter != "已启用" && a.featureFilter != group.name {
+			continue
+		}
+		matches := group.items
+		if a.featureFilter == "已启用" {
+			matches = matches[:0]
+			for _, f := range group.items {
+				if f.on == nil || *f.on {
+					matches = append(matches, f)
+				}
+			}
+		}
+		if len(matches) == 0 {
+			continue
+		}
+		found = true
+		ui.Column(c.Key("group-" + group.name)).Gap(5).Children(func() {
+			collapsed := query == "" && a.featureCollapsed[group.name]
+			header := ui.Button(c.Key("fold-"+group.name), "").Label("折叠或展开"+group.name).Height(24).Padding(0, 3).Justify(ui.Start).Border(0, ui.Transparent).Background(ui.Transparent).Disabled(query != "")
+			header.Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+					arrow := ui.Icon(c, icon("chevron-down")).FontSize(14).TextColor(colTextMuted)
+					if collapsed {
+						arrow.Rotate(-90)
 					}
+					ui.Text(c, group.name).FontSize(13).Bold().TextColor(colTextSoft)
+					ui.Text(c, fmt.Sprint(len(matches))).FontSize(11).TextColor(colTextMuted)
+				})
+			})
+			if header.Clicked() {
+				if a.featureCollapsed == nil {
+					a.featureCollapsed = make(map[string]bool)
+				}
+				a.featureCollapsed[group.name] = !collapsed
+			}
+			if collapsed {
+				return
+			}
+			ui.Column(c).Radius(12).Background(colCard).Border(1, colLine).Padding(0, 14).Children(func() {
+				for i, f := range matches {
+					if i > 0 {
+						ui.Box(c).Height(1).Background(colLine)
+					}
+					a.homeFeatureRow(c, f)
 				}
 			})
-		}
-	})
+		})
+	}
+	if !found {
+		ui.Text(c, "没有匹配的功能").FontSize(13).TextColor(colTextMuted)
+	}
 }
 
-func (a *app) homeFeatureCard(c *ui.Context, f homeFeature) {
-	ui.Column(c.Key("home-feature-"+f.id)).Basis(0).Grow(1).MinWidth(0).MinHeight(144).Padding(14).Gap(7).Radius(14).Background(colCard).Border(1, colLine).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			featureIcon(c, f.id)
-			ui.Spacer(c)
+func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
+	ui.Row(c.Key("home-feature-" + f.id)).MinHeight(48).Gap(10).AlignItems(ui.Center).Children(func() {
+		featureIcon(c, f.id)
+		ui.Text(c, f.title).FontSize(14).Bold().Width(138)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			if f.status != "" {
+				ui.Text(c, f.status).FontSize(12).TextColor(colTextMuted).MaxLines(2).Tooltip(f.desc)
+			} else {
+				ui.Text(c, f.desc).FontSize(12).TextColor(colTextMuted).MaxLines(1).Tooltip(f.desc)
+			}
+			if badge, tone := a.launcherSourceBadge(f.id); badge != "" {
+				fg := colTextMuted
+				switch tone {
+				case "warn":
+					fg = colAccentStr
+				case "danger":
+					fg = colDanger
+				}
+				ui.Text(c, badge).FontSize(11).TextColor(fg)
+			}
+		})
+		if trigger := a.homeFeatureTrigger(f); trigger != "" {
+			pill(c, trigger, colBgSoft, colTextSoft)
+		}
+		ui.Row(c).Width(78).Justify(ui.End).Gap(10).AlignItems(ui.Center).Children(func() {
 			if f.id == "diff" {
-				if secondaryBtn(c, "打开").Label("打开文件对比").Clicked() {
+				if secondaryBtn(c, "打开", btnConfirm).Label("打开文件对比").
+					MinHeight(30).Height(30).Padding(0, 12).Radius(8).FontSize(12).Clicked() {
 					a.showDiff(false, 0)
 				}
 				return
@@ -1177,24 +1276,6 @@ func (a *app) homeFeatureCard(c *ui.Context, f homeFeature) {
 				}
 			}
 		})
-		ui.Text(c, f.title).FontSize(15).Bold()
-		ui.Text(c, f.desc).FontSize(12).TextColor(colTextMuted).MaxLines(2)
-		if f.status != "" {
-			ui.Text(c, f.status).FontSize(11).TextColor(colTextMuted).MaxLines(2)
-		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			a.homeFeatureTriggerPill(c, f)
-			if badge, tone := a.launcherSourceBadge(f.id); badge != "" {
-				fg := colTextMuted
-				switch tone {
-				case "warn":
-					fg = colAccentStr
-				case "danger":
-					fg = colDanger
-				}
-				ui.Text(c, badge).FontSize(11).TextColor(fg)
-			}
-		})
 	})
 }
 
@@ -1209,34 +1290,22 @@ func featureIcon(c *ui.Context, id string) {
 	iconTile(c, id, 32, 9, colAccentStr.Alpha(0.12), colAccentStr)
 }
 
-// homeFeatureTriggerPill 在功能卡片底部外显唤起方式：有快捷键的显示
-// 「快捷键 ⌥D」，有触发词的显示「触发词 code」，用户不进设置就能看到
-// 怎么唤起。所有 pill 都是只读展示，编辑入口统一在设置弹框；网页搜索
-// 有多个引擎没有单一触发词，不外显。
-func (a *app) homeFeatureTriggerPill(c *ui.Context, f homeFeature) {
+func (a *app) homeFeatureTrigger(f homeFeature) string {
 	switch f.id {
 	case "diff":
-		pill(c, "触发词 diff", colBgSoft, colTextMuted)
+		return "触发词 diff"
 	case "translate":
-		pill(c, "快捷键 "+formatHotkey(a.settings.Hotkeys.Translate), colBgSoft, colTextMuted)
+		return "快捷键 " + formatHotkey(a.settings.Hotkeys.Translate)
 	case "screenshot":
-		pill(c, "快捷键 "+formatHotkey(a.settings.Hotkeys.Screenshot), colBgSoft, colTextMuted)
+		return "快捷键 " + formatHotkey(a.settings.Hotkeys.Screenshot)
 	case "image-compress":
-		pill(c, "触发词 "+a.imageCompressCommand(), colBgSoft, colTextMuted)
-	case "vscode", "trae", "fork":
-		pill(c, "触发词 "+a.featureCommand(f.id), colBgSoft, colTextMuted)
-	}
-}
-
-// featureCommand 读快速打开功能当前生效的触发词，留空回退默认。
-func (a *app) featureCommand(id string) string {
-	switch id {
+		return "触发词 " + a.imageCompressCommand()
 	case "vscode":
-		return a.vscodeCommand()
+		return "触发词 " + a.vscodeCommand()
 	case "trae":
-		return a.traeCommand()
+		return "触发词 " + a.traeCommand()
 	case "fork":
-		return a.forkCommand()
+		return "触发词 " + a.forkCommand()
 	}
 	return ""
 }
@@ -1421,39 +1490,14 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 	}
 }
 
-// homeCommandsSection 是功能中心里「内置命令」的折叠小节，放在功能卡片下方：
-// 默认收起，点标题行展开只读的命令说明，平时不占版面。
 func (a *app) homeCommandsSection(c *ui.Context) {
-	expanded := a.homeCommandsExpanded
-	bg, border := colCard, colLine
-	if expanded {
-		bg, border = colCard, colLineStrong
-	}
-	ui.Column(c.Key("home-commands")).Radius(12).Background(bg).
-		Border(1, border).Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		header := ui.Row(c).Padding(14, 16).Gap(12).AlignItems(ui.Center)
-		header.Label("展开或收起 内置命令")
-		header.Children(func() {
-			iconTile(c, "code", 30, 9, colBgSoft, colTextSoft)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, "内置命令").FontSize(13).Bold()
-				ui.Text(c, "在启动器浮窗中输入后回车执行；命令固定，不可修改。").
-					FontSize(11).TextColor(colTextMuted).MaxLines(1)
-			})
-			ui.Icon(c, icon("chevron-down")).FontSize(16).TextColor(colTextMuted).
-				Rotate(map[bool]float32{true: 180}[expanded])
-		})
-		if header.Clicked() {
-			a.homeCommandsExpanded = !a.homeCommandsExpanded
-		}
-		if expanded {
-			ui.Column(c).Padding(0, 16, 16, 16).Gap(8).Children(func() {
-				for _, cmd := range builtinCommandTable() {
-					if cmd.enabled(a) {
-						builtinCommandRow(c, cmd.Names, cmd.Desc)
-					}
-				}
-			})
+	ui.Text(c, "内置命令").FontSize(25).Bold()
+	ui.Text(c, "在启动器中输入命令后按回车执行。命令固定，不可修改。").FontSize(13).TextColor(colTextMuted)
+	ui.Column(c).Radius(12).Background(colCard).Border(1, colLine).Padding(16).Gap(8).Children(func() {
+		for _, cmd := range builtinCommandTable() {
+			if cmd.enabled(a) {
+				builtinCommandRow(c, cmd.Names, cmd.Desc)
+			}
 		}
 	})
 }

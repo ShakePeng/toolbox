@@ -140,8 +140,7 @@ type launcherSources struct {
 	includeFiles bool
 }
 
-// launcherFilter 过滤并排序结果。空查询不展示任何结果：此时浮窗只保留
-// 搜索框，用户输入后再展开结果区域。
+// launcherFilter 过滤并排序结果。空查询时由浮窗单独展示操作提示。
 func launcherFilter(query string, src launcherSources, limit int) []launcherItem {
 	if limit <= 0 {
 		return nil

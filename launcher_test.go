@@ -117,23 +117,54 @@ func TestLauncherReindexCommand(t *testing.T) {
 	}
 }
 
-func TestLauncherEmptyQueryOnlyShowsSearch(t *testing.T) {
+func TestLauncherEmptyQueryHints(t *testing.T) {
 	s, _, _ := newTestLauncherSession()
-	tt := ui.NewTester(s.view, launcherWidth, launcherHeaderHeight)
+	s.app.settings.ImageCompress.Enabled = true
+	s.app.settings.ImageCompress.Command = "zipimg"
+	s.app.settings.TranslationEnabled = true
+	s.app.settings.Hotkeys.Translate = "Alt+D"
+	tt := ui.NewTester(s.view, launcherWidth, s.desiredHeight())
 
 	if tt.HasText("Visual Studio Code") || tt.HasText("Code Runner") || tt.HasText("report.pdf") {
 		t.Errorf("空查询不应显示结果，实际文本：%q", tt.Texts())
 	}
-	if tt.HasText("↵") || tt.HasText("Esc") {
-		t.Errorf("空查询不应显示底部状态，实际文本：%q", tt.Texts())
+	for _, label := range []string{"触发词", "zipimg", "diff", "常用快捷键", "Esc"} {
+		if !tt.HasText(label) {
+			t.Errorf("缺少提示 %s: %v", label, tt.Texts())
+		}
 	}
-	// 空查询只保留搜索框，不给命令提示。
 	if tt.HasText("试试") || tt.HasText("reindex") {
 		t.Errorf("空查询不应提示内置命令，实际文本：%q", tt.Texts())
 	}
 	if tt.HasText("退出") || tt.HasText("打开设置") {
 		t.Errorf("空态不应提示低频命令，实际文本：%q", tt.Texts())
 	}
+	if err := tt.Click("填入文件对比触发词"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if s.query != "diff" || tt.HasText("常用快捷键") {
+		t.Fatalf("填入失败 %q", s.query)
+	}
+	tt.Type("x")
+	if s.query != "diffx" {
+		t.Fatalf("未能继续输入 %q", s.query)
+	}
+
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if !tt.HasText("zipimg") {
+		t.Fatalf("清空后应恢复提示 %v", tt.Texts())
+	}
+	s.app.settings.ImageCompress.Enabled = false
+	s.app.settings.TranslationEnabled = false
+	s.app.settings.ScreenshotEnabled = false
+	tt.Frame()
+	if tt.HasText("zipimg") || tt.HasText("常用快捷键") || !tt.HasText("diff") {
+		t.Fatal("提示区未跟随功能开关更新")
+	}
+
 }
 
 func TestLauncherPlanHeight(t *testing.T) {
@@ -156,7 +187,7 @@ func TestLauncherPlanHeight(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := planHeight(tc.applied, tc.pending, tc.want, tc.visible); got != tc.wantAction {
+			if got := planHeight(launcherHeaderHeight, tc.applied, tc.pending, tc.want, tc.visible); got != tc.wantAction {
 				t.Errorf("planHeight(%d, %d, %d, visible=%v) = %v，期望 %v",
 					tc.applied, tc.pending, tc.want, tc.visible, got, tc.wantAction)
 			}
@@ -166,8 +197,8 @@ func TestLauncherPlanHeight(t *testing.T) {
 
 func TestLauncherDesiredHeight(t *testing.T) {
 	s, _, _ := newTestLauncherSession()
-	if got, want := s.desiredHeight(), launcherHeaderHeight; got != want {
-		t.Errorf("空查询应只占搜索框高度 %d，实际 %d", want, got)
+	if got, want := s.desiredHeight(), s.app.launcherHints().height(); got != want {
+		t.Errorf("空查询应包含提示区，高度 %d，实际 %d", want, got)
 	}
 
 	s.query = "x"
@@ -554,7 +585,7 @@ func TestLauncherVSCodeSettingsVisible(t *testing.T) {
 	}
 	for _, want := range []string{"触发词", "项目文件夹", "/projects"} {
 		if !tt.HasText(want) {
-			t.Errorf("展开后应显示 %q，实际文本：%q", want, tt.Texts())
+			t.Errorf("打开后应显示 %q，实际文本：%q", want, tt.Texts())
 		}
 	}
 	if tt.HasText("保存启动器设置") {
@@ -562,36 +593,34 @@ func TestLauncherVSCodeSettingsVisible(t *testing.T) {
 	}
 }
 
-// 功能中心的「内置命令」默认收起，点标题行展开只读命令说明。
-func TestHomeCommandsSectionExpand(t *testing.T) {
+func TestCommandsNavigation(t *testing.T) {
 	a := newTestApp()
 	// 欢迎卡文案里也提到命令，先完成引导收掉它，避免干扰断言。
 	a.settings.HasCompletedOnboarding = true
 	tt := ui.NewTester(a.view, 1080, 1400)
 
 	if !tt.HasText("内置命令") {
-		t.Fatalf("功能中心应有内置命令小节，实际文本：%q", tt.Texts())
+		t.Fatalf("侧栏应有内置命令，实际文本：%q", tt.Texts())
 	}
 	if tt.HasText("重新枚举已安装应用并重建文件索引") {
-		t.Error("默认应收起命令列表")
+		t.Error("功能中心不应显示命令列表")
 	}
-	if err := tt.Click("展开或收起 内置命令"); err != nil {
-		t.Fatalf("展开内置命令失败：%v", err)
+	if err := tt.Click("内置命令"); err != nil {
+		t.Fatalf("打开内置命令失败：%v", err)
 	}
 	tt.Frame()
 	for _, want := range []string{"重新枚举已安装应用并重建文件索引", "从 GitHub Release 检查并安装新版本", "关闭应用，截图与翻译快捷键随之停止"} {
 		if !tt.HasText(want) {
-			t.Errorf("展开后应显示 %q，实际文本：%q", want, tt.Texts())
+			t.Errorf("打开后应显示 %q，实际文本：%q", want, tt.Texts())
 		}
 	}
 
-	// 再点一次收起。
-	if err := tt.Click("展开或收起 内置命令"); err != nil {
-		t.Fatalf("收起内置命令失败：%v", err)
+	if err := tt.Click("功能中心"); err != nil {
+		t.Fatalf("返回功能中心失败：%v", err)
 	}
 	tt.Frame()
 	if tt.HasText("重新枚举已安装应用并重建文件索引") {
-		t.Error("收起后不应显示命令列表")
+		t.Error("返回后不应显示命令列表")
 	}
 }
 

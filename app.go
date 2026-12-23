@@ -39,9 +39,9 @@ type app struct {
 	configModal string
 	// featureModal 是功能中心里打开设置弹框的功能 id（translate / screenshot 等），
 	// 空串表示没有弹框；配置不再内联展开，全部收进弹框。
-	featureModal string
-	// homeCommandsExpanded 控制功能中心「内置命令」折叠小节的展开状态。
-	homeCommandsExpanded bool
+	featureModal                string
+	featureQuery, featureFilter string
+	featureCollapsed            map[string]bool
 
 	// updatesOn 表示更新插件已装配（main 里 mygo.Use 之后才为 true）。
 	// 单元测试不跑 main，靠它跳过更新相关的调用。
@@ -329,10 +329,14 @@ func (a *app) content(c *ui.Context) {
 			})
 			return
 		}
-		ui.Scroll(c).Grow(1).Children(func() {
+		ui.Scroll(c.Key("section-" + a.section)).Grow(1).Children(func() {
 			ui.Row(c).Justify(ui.Center).Children(func() {
 				pad := a.contentPad(c)
-				ui.Column(c).WidthPercent(100).MaxWidth(1120).Padding(32, pad, 42, pad).Gap(16).Children(func() {
+				body := ui.Column(c).WidthPercent(100).MaxWidth(1120).Padding(32, pad, 42, pad).Gap(16)
+				if a.section == "overview" || a.section == "" {
+					body.Padding(20, pad, 16, pad).Gap(12)
+				}
+				body.Children(func() {
 					if a.loadErr != "" {
 						ui.Row(c).Gap(9).AlignItems(ui.Center).Padding(13, 16).Radius(12).
 							Background(ui.RGBA(255, 107, 104, 0.1)).Children(func() {
@@ -341,12 +345,13 @@ func (a *app) content(c *ui.Context) {
 						})
 					}
 					switch a.section {
+					case "commands":
+						a.homeCommandsSection(c)
 					case "ai":
 						a.aiSection(c)
 					case "settings":
 						a.settingsSection(c)
 					default:
-						// 截图、翻译、启动器不再有独立页面，所有配置收进功能中心卡片与弹窗。
 						a.overviewSection(c)
 					}
 				})
@@ -358,39 +363,32 @@ func (a *app) content(c *ui.Context) {
 // ---------------- 功能中心 ----------------
 
 func (a *app) overviewSection(c *ui.Context) {
-	ui.Text(c, "功能中心").FontSize(25).Bold()
-	a.launcherHero(c)
+	hotkey := a.settings.Hotkeys.Launcher
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "功能中心").FontSize(25).Bold()
+		ui.Spacer(c)
+		if hotkey == "" {
+			ui.Text(c, "启动器").FontSize(13).Bold()
+		}
+		pill(c, a.launcherHotkeyStatus(), colBgSoft, colTextSoft)
+		label := "调整"
+		if hotkey == "" {
+			label = "设置快捷键"
+		}
+		if secondaryBtn(c, label).Background(colBg).Border(1, colAccentStr).TextColor(colText).Bold().Clicked() {
+			a.openConfigModal("launcher-hotkey")
+		}
+		if hotkey == "" {
+			return
+		}
+		if primaryBtn(c, "打开启动器").Clicked() {
+			a.startLauncher()
+		}
+	})
 	if !a.settings.HasCompletedOnboarding {
 		a.welcomeCard(c)
 	}
 	a.homeFeaturesGroup(c)
-	a.homeCommandsSection(c)
-}
-
-// launcherHero 是功能中心最上面的主卡：直接给出唤起方式与入口按钮。
-func (a *app) launcherHero(c *ui.Context) {
-	hotkey := a.settings.Hotkeys.Launcher
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(14, 18).Radius(14).Background(colAccentSoft).Children(func() {
-		iconTile(c, "launcher", 36, 10, colAccent, colPrimaryTxt)
-		ui.Text(c, "启动器").FontSize(16).Bold()
-		pill(c, a.launcherHotkeyStatus(), colBg, colTextSoft)
-		ui.Spacer(c)
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			label := "调整"
-			if hotkey == "" {
-				label = "设置快捷键"
-			}
-			if secondaryBtn(c, label).Background(colBg).Border(1, colAccentStr).TextColor(colText).Bold().Clicked() {
-				a.openConfigModal("launcher-hotkey")
-			}
-			if hotkey == "" {
-				return
-			}
-			if primaryBtn(c, "打开启动器").Clicked() {
-				a.startLauncher()
-			}
-		})
-	})
 }
 
 // welcomeCard 只在首次启动时出现，说明主入口已经从主窗口换成了启动器。
@@ -718,12 +716,10 @@ func ghostBtn(c *ui.Context, label string) ui.Element {
 
 // ---------------- 动作 ----------------
 
-// visibleSections 返回侧栏导航。2.0 起六个页面恒显示：功能开关只决定能力，
-// 不再隐藏页面——关掉截图后 Tab 跟着消失的话，用户就找不到重新开启的入口了。
 func (a *app) visibleSections() []sectionItem {
-	// 截图 / 翻译 / 启动器的配置全部收进功能中心，侧栏只留三个入口。
 	return []sectionItem{
 		{"overview", "功能中心", "home"},
+		{"commands", "内置命令", "code"},
 		{"ai", "AI供应商", "provider"},
 		{"settings", "设置", "settings"},
 	}

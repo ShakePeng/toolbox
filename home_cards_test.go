@@ -7,42 +7,52 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 检查列数、每列起点和最后一行宽度，避免末行单卡拉满。
-func TestHomeFeatureCardsEqualWidth(t *testing.T) {
+func TestHomeFeatureRows(t *testing.T) {
 	for _, w := range []int{900, 1080} {
 		a := newTestApp()
 		a.settings.HasCompletedOnboarding = true
-		tt := ui.NewTester(a.view, w, 1500)
+		a.settings.LauncherForkEnabled = false
+		a.settings.LauncherVSCodeCommand = "myeditor"
+		tt := ui.NewTester(a.view, w, 1200)
 		tt.Frame()
-		img := tt.Image()
-		if img == nil {
-			t.Fatal("无渲染图像")
-		}
-		cols := 3
-		if w == 900 {
-			cols = 2
-		}
-		var start, width int
-		for i, title := range []string{"划词翻译", "截图标注", "图片压缩", "文件对比", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
+		var prev ui.Rect
+		for _, title := range []string{"划词翻译", "截图标注", "图片压缩", "文件对比", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
 			r, ok := tt.Find(title)
-			if !ok {
-				t.Fatalf("找不到 %q", title)
+			if !ok || prev.W > 0 && (prev.X != r.X || r.Y <= prev.Y+prev.H) {
+				t.Fatalf("%d 窗口功能行错位 %s %v", w, title, r)
 			}
-			x, y := int(r.X), int(r.Y)-3
-			color := img.RGBAAt(x, y)
-			left, right := x, x
-			for left > 0 && img.RGBAAt(left-1, y) == color {
-				left--
+			prev = r
+		}
+		click := func(label string) {
+			t.Helper()
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err)
 			}
-			for right < w && img.RGBAAt(right, y) == color {
-				right++
-			}
-			if i == 0 {
-				start, width = left, right-left
-			}
-			if right-left < 160 || right-left < width-1 || right-left > width+1 || (i%cols == 0) != (start == left) {
-				t.Errorf("%d 窗口 %s 边界 [%d,%d)，首卡起点 %d 宽 %d", w, title, left, right, start, width)
-			}
+			tt.Frame()
+		}
+		click("已启用")
+		if tt.HasText("Fork 快速打开") {
+			t.Fatal("不应显示已关闭功能")
+		}
+		click("开发工具")
+		if tt.HasText("文件对比") || !tt.HasText("Fork 快速打开") {
+			t.Fatal("分类筛选失败")
+		}
+		click("全部")
+		click("折叠或展开开发工具")
+		if tt.HasText("Fork 快速打开") {
+			t.Fatal("折叠失败")
+		}
+		click("搜索功能")
+		tt.Type("MYEDITOR")
+		tt.Frame()
+		if !tt.HasText("VS Code 快速打开") || tt.HasText("文件对比") {
+			t.Fatalf("触发词筛选失败 %v", tt.Texts())
+		}
+		a.featureQuery = ""
+		tt.Frame()
+		if tt.HasText("VS Code 快速打开") {
+			t.Fatal("未恢复折叠状态")
 		}
 	}
 }

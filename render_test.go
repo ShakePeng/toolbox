@@ -31,12 +31,12 @@ func TestRenderSnapshots(t *testing.T) {
 	snaps := []snapshot{
 		{"overview_light_1080", "overview", 1080, 760, false},
 		{"overview_1080", "overview", 1080, 760, false},
-		// 功能中心很长：启动项卡片和内置命令在首屏之下，用高窗口完整渲染。
+		// 用高窗口检查全部功能行。
 		{"overview_full_1080", "overview", 1080, 1500, false},
 		{"overview_vscode_modal_1080", "overview", 1080, 900, false},
 		{"overview_websearch_modal_1080", "overview", 1080, 900, false},
 		{"overview_fork_modal_1080", "overview", 1080, 900, false},
-		{"overview_commands_expanded_1080", "overview", 1080, 1500, false},
+		{"commands_1080", "commands", 1080, 760, false},
 		{"ai_1080", "ai", 1080, 760, false},
 		{"settings_1080", "settings", 1080, 760, false},
 		{"translate_light", "overview", 900, 640, false},
@@ -79,9 +79,6 @@ func TestRenderSnapshots(t *testing.T) {
 			a.settings.LauncherForkFolders = []string{"~/workSpace", "~/studySpace"}
 			a.featureModal = "fork"
 		}
-		if s.name == "overview_commands_expanded_1080" {
-			a.homeCommandsExpanded = true
-		}
 		if s.name == "overview_translate_modal_1080" || s.name == "translate_light" {
 			a.featureModal = "translate"
 		}
@@ -117,7 +114,7 @@ func TestRenderSnapshots(t *testing.T) {
 		t.Logf("wrote %s.png", s.name)
 	}
 
-	// 启动器浮窗使用独立会话，和主窗口分开渲染：空查询只显示搜索框，
+	// 启动器浮窗使用独立会话，和主窗口分开渲染：空查询展示触发词与快捷键，
 	// 有查询时按结果数量自适应高度。
 	launcher, _, _ := newTestLauncherSession()
 	renderLauncher := func(name string, query string) {
@@ -139,7 +136,12 @@ func TestRenderSnapshots(t *testing.T) {
 		f.Close()
 		t.Logf("wrote %s.png", name)
 	}
+	launcher.app.settings.LauncherVSCodeEnabled = true
+	launcher.app.settings.LauncherForkEnabled = true
+	launcher.app.settings.Hotkeys = defaultHotkeys()
 	renderLauncher("launcher_window_empty", "")
+	launcher.app.settings.LauncherVSCodeEnabled = false
+	launcher.app.settings.LauncherForkEnabled = false
 	renderLauncher("launcher_window", "code")
 	launcher.app.settings.LightTheme = true
 	renderLauncher("launcher_light", "code")
