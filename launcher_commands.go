@@ -12,6 +12,7 @@ import (
 type builtinCommandID string
 
 const (
+	cmdDiff     builtinCommandID = "diff"
 	cmdReindex  builtinCommandID = "reindex"
 	cmdUpdate   builtinCommandID = "update"
 	cmdAI       builtinCommandID = "ai"
@@ -38,6 +39,10 @@ type builtinCommand struct {
 // builtinCommandTable 返回全部内置命令。顺序决定同名命中时的优先级。
 func builtinCommandTable() []builtinCommand {
 	return []builtinCommand{
+		{ID: cmdDiff, Names: []string{"diff", "文件对比"}, Title: "文件对比", Desc: "对比两个文件或两段文本", Icon: "file", Run: func(s *launcherSession, arg string) error {
+			s.app.showDiff(s.summonedFromFileManager, s.fileManagerWindow)
+			return nil
+		}},
 		{
 			ID: cmdReindex, Names: []string{"reindex", "重建索引"},
 			Title: "重建索引", Desc: "重新枚举已安装应用并重建文件索引", Icon: "refresh",

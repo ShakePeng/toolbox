@@ -1111,6 +1111,7 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 		{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
 		{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
 		{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
+		{id: "diff", title: "文件对比", desc: "对比两个文件或两段文本"},
 		{id: "websearch", title: "网页搜索", desc: "用触发词切换搜索引擎", on: &a.settings.LauncherWebSearchEnabled, hasSettings: true},
 		{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
 		{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
@@ -1143,6 +1144,12 @@ func (a *app) homeFeatureCard(c *ui.Context, f homeFeature) {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			featureIcon(c, f.id)
 			ui.Spacer(c)
+			if f.id == "diff" {
+				if secondaryBtn(c, "打开").Label("打开文件对比").Clicked() {
+					a.showDiff(false, 0)
+				}
+				return
+			}
 			if f.hasSettings {
 				gear := ui.Button(c.Key("home-gear-"+f.id), "").Label(f.title+"设置").Tooltip("设置").
 					Size(30, 30).Padding(0).Radius(8).Background(colBgSoft).Border(1, colLine)
@@ -1208,6 +1215,8 @@ func featureIcon(c *ui.Context, id string) {
 // 有多个引擎没有单一触发词，不外显。
 func (a *app) homeFeatureTriggerPill(c *ui.Context, f homeFeature) {
 	switch f.id {
+	case "diff":
+		pill(c, "触发词 diff", colBgSoft, colTextMuted)
 	case "translate":
 		pill(c, "快捷键 "+formatHotkey(a.settings.Hotkeys.Translate), colBgSoft, colTextMuted)
 	case "screenshot":
@@ -1472,6 +1481,7 @@ func builtinCommandRow(c *ui.Context, commands []string, desc string) {
 var launcherToolIcons = map[string]ui.ImageSource{
 	"translate":      ui.MustParseSVG(translateSVG),
 	"screenshot":     ui.MustParseSVG(screenshotSVG),
+	"diff":           ui.MustParseSVG(diffSVG),
 	"image-compress": ui.MustParseSVG(imageCompressSVG),
 	"websearch":      ui.MustParseSVG(webSearchSVG),
 	"apps":           ui.MustParseSVG(appsSVG),

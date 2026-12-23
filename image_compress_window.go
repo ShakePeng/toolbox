@@ -167,9 +167,7 @@ func (s *imageCompressSession) hide() {
 	if s.pinned {
 		s.setPinned(false)
 	}
-	if !s.app.win.IsVisible() && !s.app.win.IsMinimized() {
-		mygo.App.Dock.Hide()
-	}
+	s.app.hideUnusedDock()
 }
 
 func (s *imageCompressSession) setPinned(pinned bool) {

@@ -22,7 +22,9 @@ func main() {
 	// “只写了英文”，于是更新窗口、托盘里的“检查更新”和各状态提示全回落成英文。
 	// 显式声明中文，更新插件自带的 zh-Hans 翻译才会生效。
 	mygo.App.SetLanguages("zh-Hans")
-	// 更新窗口用原生 UI 版本（本项目没有 webview）。
+	mygo.SetFrontend(diffFrontend)
+	mygo.Bind(&DiffWindow{})
+	// 更新窗口继续使用原生 UI。
 	// 没有 updates 配置的开发构建里插件不会真正检查，界面会给出提示。
 	mygo.Use(updaternative.Plugin)
 	a.updatesOn = true
@@ -82,6 +84,9 @@ func (a *app) ready() {
 	})
 
 	mygo.App.OnActivate(func(_ bool) {
+		if a.diff != nil && !a.diff.IsMinimized() {
+			return
+		}
 		if !a.quitting && a.compressor != nil && a.compressor.open {
 			if a.compressor.win.IsMinimized() {
 				a.compressor.win.Restore()
@@ -142,7 +147,7 @@ func (a *app) watchUpdates() {
 	a.refreshUpdateState()
 }
 
-// 功能中心和图片压缩共用一个 Dock 图标。
+// 功能中心、文件对比和图片压缩共用一个 Dock 图标。
 func (a *app) showMain() {
 	if a.win == nil {
 		return
@@ -167,9 +172,7 @@ func (a *app) closeMain() {
 		return
 	}
 	a.win.Hide()
-	if a.compressor == nil || !a.compressor.open {
-		mygo.App.Dock.Hide()
-	}
+	a.hideUnusedDock()
 }
 
 func (a *app) setUpTray() {

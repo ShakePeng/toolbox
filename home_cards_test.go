@@ -23,7 +23,7 @@ func TestHomeFeatureCardsEqualWidth(t *testing.T) {
 			cols = 2
 		}
 		var start, width int
-		for i, title := range []string{"划词翻译", "截图标注", "图片压缩", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
+		for i, title := range []string{"划词翻译", "截图标注", "图片压缩", "文件对比", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
 			r, ok := tt.Find(title)
 			if !ok {
 				t.Fatalf("找不到 %q", title)

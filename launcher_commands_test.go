@@ -12,6 +12,8 @@ func TestMatchBuiltinCommand(t *testing.T) {
 		arg   string
 		ok    bool
 	}{
+		{"diff", cmdDiff, "", true},
+		{"文件对比", cmdDiff, "", true},
 		{"rei", cmdReindex, "", true},
 		{"重建", cmdReindex, "", true},
 		{"索引", cmdReindex, "", true},

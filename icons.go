@@ -12,6 +12,8 @@ import (
 var iconPNG []byte
 
 var (
+	//go:embed resources/features/diff.svg
+	diffSVG []byte
 	//go:embed resources/features/translate.svg
 	translateSVG []byte
 	//go:embed resources/features/screenshot.svg

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src blob:; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'none'">
+<title>文件对比</title>
+<link rel="stylesheet" href="monaco.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="monaco.js"></script>
+<script defer src="diff.js"></script>
+</head>
+<body>
+<header>
+<section><button id="split" class="active">◫　双栏</button><button id="inline">☰　单栏</button></section>
+<label><input id="fold" type="checkbox">折叠相同</label>
+<label><input id="spaces" type="checkbox">忽略首尾空格</label>
+<span class="space"></span>
+<span id="count">0 / 0</span>
+<button id="prev" title="上一处 (Shift+F7)" aria-label="上一处 (Shift+F7)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button id="next" title="下一处 (F7)" aria-label="下一处 (F7)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+<button id="swap" title="交换左右文件" aria-label="交换左右文件"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h18l-4-4M21 17H3l4 4"/></svg></button>
+<button id="pin" title="窗口置顶" aria-label="窗口置顶"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3h8l-1 7 3 4v1H6v-1l3-4zM12 15v6"/></svg></button>
+<button id="settings" title="对比设置" aria-label="对比设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.6 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.6.7-2-3.5 1.9-1.9v-3L2.7 8.6l2-3.5 2.6.7 2.1-1.2z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></svg></button>
+</header>
+<aside hidden>
+<label><input type="checkbox" id="wrap">自动换行</label>
+<button id="format">格式化 JSON</button>
+<button id="sort">按键名排序并格式化 JSON</button>
+<button id="clear">清空两侧</button>
+</aside>
+<nav>
+<button id="left"><b>❴❵</b><span>打开左侧文件</span><i></i></button>
+<button id="right"><b>❴❵</b><span>打开右侧文件</span><i></i></button>
+</nav>
+<input type="file" hidden multiple id="files">
+<main></main>
+<div id="hint">拖入两个文本文件，或在左右两侧粘贴内容</div>
+<div id="notice" role="status" hidden></div>
+<footer><span id="added"></span><span id="removed"></span><span id="changed"></span><span class="space"></span><span id="meta"></span></footer>
+</body></html>
