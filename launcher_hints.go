@@ -23,6 +23,7 @@ type launcherHints struct {
 
 func (a *app) launcherHints() launcherHints {
 	var h launcherHints
+	h.triggers = append(h.triggers, launcherHint{"chat", "AI 快问", "chat "})
 	if a.settings.ImageCompress.Enabled {
 		h.triggers = append(h.triggers, launcherHint{"image-compress", "图片压缩", a.imageCompressCommand()})
 	}

@@ -12,6 +12,10 @@ func TestMatchBuiltinCommand(t *testing.T) {
 		arg   string
 		ok    bool
 	}{
+		{"chat", cmdChat, "", true},
+		{"CHAT 怎么查看端口", cmdChat, "怎么查看端口", true},
+		{"cha private", "", "", false},
+		{"ai", cmdAI, "", true},
 		{"diff", cmdDiff, "", true},
 		{"文件对比", cmdDiff, "", true},
 		{"rei", cmdReindex, "", true},

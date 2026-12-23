@@ -16,7 +16,7 @@ func TestHomeFeatureRows(t *testing.T) {
 		tt := ui.NewTester(a.view, w, 1200)
 		tt.Frame()
 		var prev ui.Rect
-		for _, title := range []string{"划词翻译", "截图标注", "图片压缩", "文件对比", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
+		for _, title := range []string{"划词翻译", "截图标注", "图片压缩", "AI 快问", "文件对比", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
 			r, ok := tt.Find(title)
 			if !ok || prev.W > 0 && (prev.X != r.X || r.Y <= prev.Y+prev.H) {
 				t.Fatalf("%d 窗口功能行错位 %s %v", w, title, r)

@@ -28,12 +28,18 @@ var (
 	filesSVG []byte
 )
 
-// VS Code 品牌图标取自其应用内资源，保留原始蓝色以区别于通用代码图标。
+// VS Code 图标取自 macOS 应用包中的 Code.icns。
 //
-//go:embed resources/vscode.svg
-var vscodeSVG []byte
+//go:embed resources/features/vscode.png
+var vscodePNG []byte
 
-var vscodeIcon = ui.MustParseSVG(vscodeSVG)
+var vscodeIcon = func() ui.ImageSource {
+	bmp, err := ui.DecodeBitmap(vscodePNG)
+	if err != nil {
+		panic("无法解码 VS Code 图标：" + err.Error())
+	}
+	return bmp
+}()
 
 // Trae 图标取自官网 favicon，已去掉黑色底，保留品牌绿色。
 //

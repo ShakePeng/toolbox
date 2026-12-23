@@ -12,6 +12,7 @@ import (
 type builtinCommandID string
 
 const (
+	cmdChat     builtinCommandID = "chat"
 	cmdDiff     builtinCommandID = "diff"
 	cmdReindex  builtinCommandID = "reindex"
 	cmdUpdate   builtinCommandID = "update"
@@ -39,6 +40,10 @@ type builtinCommand struct {
 // builtinCommandTable 返回全部内置命令。顺序决定同名命中时的优先级。
 func builtinCommandTable() []builtinCommand {
 	return []builtinCommand{
+		{ID: cmdChat, Names: []string{"chat", "AI快问"}, Title: "AI 快问", Desc: "打开内嵌的 DeepSeek 对话页面", Icon: "provider", Run: func(s *launcherSession, arg string) error {
+			s.app.showChatWeb()
+			return nil
+		}},
 		{ID: cmdDiff, Names: []string{"diff", "文件对比"}, Title: "文件对比", Desc: "对比两个文件或两段文本", Icon: "file", Run: func(s *launcherSession, arg string) error {
 			s.app.showDiff(s.summonedFromFileManager, s.fileManagerWindow)
 			return nil
@@ -135,6 +140,10 @@ func matchBuiltinCommand(query string) (builtinCommand, string, bool) {
 				continue
 			}
 			exact := lower == lowerHead
+			// 只有完整触发词才允许把后面的内容当成参数。
+			if cmd.ID == cmdChat && !exact && arg != "" {
+				continue
+			}
 			// 搜 Excel、QuickTime 时按回车不能因为 ex、qu 而退出工具箱。
 			if cmd.ID == cmdQuit && (!exact || arg != "") {
 				continue

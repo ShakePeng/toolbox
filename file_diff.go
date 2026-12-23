@@ -149,7 +149,7 @@ func (a *app) showDiff(fromFinder bool, handle uintptr) {
 }
 
 func (a *app) hideUnusedDock() {
-	if a.diff == nil && (a.compressor == nil || !a.compressor.open) && !a.win.IsVisible() && !a.win.IsMinimized() {
+	if a.diff == nil && (a.chatWeb == nil || !a.chatWeb.IsVisible() && !a.chatWeb.IsMinimized()) && (a.compressor == nil || !a.compressor.open) && !a.win.IsVisible() && !a.win.IsMinimized() {
 		mygo.App.Dock.Hide()
 	}
 }

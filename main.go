@@ -84,7 +84,7 @@ func (a *app) ready() {
 	})
 
 	mygo.App.OnActivate(func(_ bool) {
-		if a.diff != nil && !a.diff.IsMinimized() {
+		if a.chatWeb != nil && a.chatWeb.IsVisible() || a.diff != nil && !a.diff.IsMinimized() {
 			return
 		}
 		if !a.quitting && a.compressor != nil && a.compressor.open {
@@ -147,7 +147,7 @@ func (a *app) watchUpdates() {
 	a.refreshUpdateState()
 }
 
-// 功能中心、文件对比和图片压缩共用一个 Dock 图标。
+// 功能中心、AI 快问、文件对比和图片压缩共用一个 Dock 图标。
 func (a *app) showMain() {
 	if a.win == nil {
 		return

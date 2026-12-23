@@ -277,6 +277,13 @@ func (s *launcherSession) rebuildResults() {
 		return
 	}
 	s.projectSource = ""
+	// 完整的 chat 命令优先于同前缀的网页搜索和项目触发词。
+	if cmd, arg, ok := matchBuiltinCommand(s.query); ok && cmd.ID == cmdChat && arg != "" {
+		s.results = []launcherItem{s.builtinItem(cmd, arg)}
+		s.selected = 0
+		s.fitHeight()
+		return
+	}
 	// 输入“触发词 + 空格”时进入网页搜索模式。
 	if eng, query, ok := s.webSearchQuery(); ok {
 		s.showWebSearch(eng, query)
@@ -945,6 +952,10 @@ func (s *launcherSession) resultRow(c *ui.Context, i int) {
 
 func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
 	if item.kind == launcherKindCommand {
+		if item.command == cmdChat {
+			ui.Image(c, launcherToolIcons["chat"]).Size(28, 28)
+			return
+		}
 		if cmd, ok := lookupBuiltinCommand(item.command); ok {
 			iconTile(c, cmd.Icon, 28, 8, colAccentSoft, colAccentStr)
 			return
@@ -1111,6 +1122,7 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 			{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
 			{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
 			{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
+			{id: "chat", title: "AI 快问", desc: "打开内嵌的 DeepSeek 对话页面"},
 			{id: "diff", title: "文件对比", desc: "对比两个文件或两段文本"},
 		}},
 		{"搜索", []homeFeature{
@@ -1242,10 +1254,14 @@ func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
 			pill(c, trigger, colBgSoft, colTextSoft)
 		}
 		ui.Row(c).Width(78).Justify(ui.End).Gap(10).AlignItems(ui.Center).Children(func() {
-			if f.id == "diff" {
-				if secondaryBtn(c, "打开", btnConfirm).Label("打开文件对比").
+			if f.id == "chat" || f.id == "diff" {
+				if secondaryBtn(c, "打开", btnConfirm).Label("打开"+f.title).
 					MinHeight(30).Height(30).Padding(0, 12).Radius(8).FontSize(12).Clicked() {
-					a.showDiff(false, 0)
+					if f.id == "chat" {
+						a.showChatWeb()
+					} else {
+						a.showDiff(false, 0)
+					}
 				}
 				return
 			}
@@ -1292,8 +1308,8 @@ func featureIcon(c *ui.Context, id string) {
 
 func (a *app) homeFeatureTrigger(f homeFeature) string {
 	switch f.id {
-	case "diff":
-		return "触发词 diff"
+	case "chat", "diff":
+		return "触发词 " + f.id
 	case "translate":
 		return "快捷键 " + formatHotkey(a.settings.Hotkeys.Translate)
 	case "screenshot":
@@ -1523,6 +1539,7 @@ func builtinCommandRow(c *ui.Context, commands []string, desc string) {
 
 // 功能卡片和设置弹框共用彩色图标，启动器的项目搜索也复用品牌图标。
 var launcherToolIcons = map[string]ui.ImageSource{
+	"chat":           ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#54d9eb"/><stop offset="1" stop-color="#1268cf"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="7" fill="url(#bg)"/><path fill="#fff" d="M15 7Q16 16 24 17Q16 18 15 26Q14 18 6 17Q14 16 15 7M23 5Q23 9 27 10Q23 10 23 14Q22 10 19 10Q22 9 23 5"/></svg>`)),
 	"translate":      ui.MustParseSVG(translateSVG),
 	"screenshot":     ui.MustParseSVG(screenshotSVG),
 	"diff":           ui.MustParseSVG(diffSVG),
