@@ -1,0 +1,77 @@
+.gitignore
+  s_078b1acda4ae2e::t_6416e48d4245cf 15
+resources/features/diff.svg
+  s_078b1acda4ae2e::t_6416e48d4245cf 1-8
+file_diff.go
+  s_078b1acda4ae2e::t_4c2b3e2d66516a 128-129,131
+  s_078b1acda4ae2e::t_6416e48d4245cf 1-127,132-155
+  s_078b1acda4ae2e::t_f9f49758a53938 130
+home_cards_test.go
+  s_078b1acda4ae2e::t_fb4f8b8c615069 26
+launcher_commands.go
+  s_078b1acda4ae2e::t_6416e48d4245cf 15,42-45
+diffui/vendor.js
+  s_078b1acda4ae2e::t_4b411b58b7ca50 18
+  s_078b1acda4ae2e::t_ed1f90fcd80200 1-17
+main.go
+  s_078b1acda4ae2e::t_6416e48d4245cf 25-27,87-89,150,175
+diffui/web/LICENSE
+  s_078b1acda4ae2e::t_15e54d89b832e4 1-21
+diffui/web/ThirdPartyNotices.txt
+  s_078b1acda4ae2e::t_15e54d89b832e4 1-448
+diffui/web/diff.js
+  s_078b1acda4ae2e::t_4b411b58b7ca50 38
+  s_078b1acda4ae2e::t_71fa34cabebb8a 1-22,24-37,39-48,50-115,118-164,166-167,171,174-195
+  s_078b1acda4ae2e::t_0b05b15cd6abff 23,49,116-117,165,168-170,172-173
+icons.go
+  s_078b1acda4ae2e::t_6416e48d4245cf 15-16
+launcher_commands_test.go
+  s_078b1acda4ae2e::t_fb4f8b8c615069 15-16
+image_compress_window.go
+  s_078b1acda4ae2e::t_6416e48d4245cf 170
+launcher.go
+  s_078b1acda4ae2e::t_6416e48d4245cf 1114,1147-1152,1218-1219,1484
+diffui/web/index.html
+  s_078b1acda4ae2e::t_ed1f90fcd80200 1-18,23-39
+  s_078b1acda4ae2e::t_ee90bb7773216a 19-22
+diffui/web/style.css
+  s_078b1acda4ae2e::t_ed1f90fcd80200 1-11,15-21,23-38
+  s_078b1acda4ae2e::t_ee90bb7773216a 12-14,22
+mygo.json
+  s_078b1acda4ae2e::t_6416e48d4245cf 4
+diffui/web/monaco.css
+  s_078b1acda4ae2e::t_4b411b58b7ca50 1
+app.go
+  s_078b1acda4ae2e::t_6416e48d4245cf 68,516-519
+  s_078b1acda4ae2e::t_6c3ea6c643f9e6 520
+diffui/web/monaco.js
+  s_078b1acda4ae2e::t_15e54d89b832e4 1-794
+diffui/build.mjs
+  s_078b1acda4ae2e::t_ed1f90fcd80200 1-7
+CHANGELOG.md
+  s_078b1acda4ae2e::t_4d1ed18b02ca40 3,7-9
+README.md
+  s_078b1acda4ae2e::t_ffbbb1d124c1fd 15,87-90
+diffui/package.json
+  s_078b1acda4ae2e::t_5ef1da72c48bda 1-10
+diffui/yarn.lock
+  s_078b1acda4ae2e::t_7d6dd802c08723 1-170
+file_diff_test.go
+  s_078b1acda4ae2e::t_639825c644388e 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "ea7ac5ab46f51deb9c966062e844cb78f6c3d1ab",
+  "prompts": {},
+  "sessions": {
+    "s_078b1acda4ae2e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c32-a734-7fd3-89cc-a831ebdf2f64",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
