@@ -1,0 +1,39 @@
+capture_hover_darwin.go
+  s_c39e5ec0ca4f83::t_19588da4872a47 34,46,136,164-165,175-176,179-183
+  s_c39e5ec0ca4f83::t_792497132e5348 184
+capture_hover_windows.go
+  s_c39e5ec0ca4f83::t_19588da4872a47 68,72,91,105
+capture_hover_other.go
+  s_c39e5ec0ca4f83::t_19588da4872a47 9
+capture.go
+  s_c39e5ec0ca4f83::t_19588da4872a47 132-133
+pin_test.go
+  s_c39e5ec0ca4f83::t_774194aa0017bc 23,29-41,47
+capture_hover_windows_test.go
+  s_c39e5ec0ca4f83::t_19588da4872a47 73,82-86,88
+CHANGELOG.md
+  s_c39e5ec0ca4f83::t_774194aa0017bc 3-6,8-9
+  s_c39e5ec0ca4f83::t_19588da4872a47 7
+mygo.json
+  s_c39e5ec0ca4f83::t_774194aa0017bc 4
+capture_hover.go
+  s_c39e5ec0ca4f83::t_19588da4872a47 30,37
+pin.go
+  s_c39e5ec0ca4f83::t_774194aa0017bc 32-41,123-124,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "ab986b4d66348ce1c218678079b8a30323f77d59",
+  "prompts": {},
+  "sessions": {
+    "s_c39e5ec0ca4f83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a58b-e4d6-7481-ac64-b8b0a4181f17",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
