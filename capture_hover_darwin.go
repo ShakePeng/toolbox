@@ -31,6 +31,7 @@ const (
 // toll-free bridged，直接拿去给 NSDictionary 的 objectForKey: 用。
 const (
 	pickKeyPID = iota
+	pickKeyNumber
 	pickKeyLayer
 	pickKeyAlpha
 	pickKeyBounds
@@ -42,7 +43,7 @@ const (
 )
 
 var pickKeyNames = [pickKeyCount]string{
-	"kCGWindowOwnerPID", "kCGWindowLayer", "kCGWindowAlpha", "kCGWindowBounds",
+	"kCGWindowOwnerPID", "kCGWindowNumber", "kCGWindowLayer", "kCGWindowAlpha", "kCGWindowBounds",
 	"X", "Y", "Width", "Height",
 }
 
@@ -132,7 +133,7 @@ func pickCFString(s string) (uintptr, error) {
 // listCaptureWindowsPlatform 返回当前空间里在屏应用窗口的屏幕 DIP 矩形，
 // 顺序即 z 序（从前到后）。kCGWindowBounds 本身就是「主屏左上原点、
 // y 向下、逻辑点」，与 mygo 的坐标一致，不需要翻转或缩放。
-func listCaptureWindowsPlatform(_ mygo.Display) []mygo.Rectangle {
+func listCaptureWindowsPlatform(_ mygo.Display, mainHandle uintptr) []mygo.Rectangle {
 	if err := loadPickWindows(); err != nil {
 		return nil
 	}
@@ -160,7 +161,8 @@ func listCaptureWindowsPlatform(_ mygo.Display) []mygo.Rectangle {
 		keys[i] = k
 	}
 
-	self := int32(os.Getpid())
+	mainNumber := pickSendInt(objc.ID(mainHandle), objc.RegisterName("windowNumber"))
+	self := os.Getpid()
 	n := int(pickSendUint(objc.ID(list), pickSelCount))
 	out := make([]mygo.Rectangle, 0, n)
 	for i := 0; i < n; i++ {
@@ -170,9 +172,15 @@ func listCaptureWindowsPlatform(_ mygo.Display) []mygo.Rectangle {
 		if w == 0 {
 			continue
 		}
-		if v := w.Send(pickSelObjectForKey, keys[pickKeyPID]); v == 0 ||
-			int32(pickSendInt(v, pickSelIntegerValue)) == self {
+		pid := w.Send(pickSelObjectForKey, keys[pickKeyPID])
+		if pid == 0 {
 			continue
+		}
+		if pickSendInt(pid, pickSelIntegerValue) == self {
+			number := w.Send(pickSelObjectForKey, keys[pickKeyNumber])
+			if number == 0 || mainNumber <= 0 || pickSendInt(number, pickSelIntegerValue) != mainNumber {
+				continue
+			}
 		}
 		// 只保留普通应用窗口层：菜单栏（24）、Dock（20）等系统 UI 都在别的层。
 		if v := w.Send(pickSelObjectForKey, keys[pickKeyLayer]); v == 0 ||

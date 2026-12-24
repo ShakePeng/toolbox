@@ -70,7 +70,7 @@ func TestAcceptWindow(t *testing.T) {
 		{"不可见", func() winCand { c := base; c.visible = false; return c }(), false},
 		{"最小化", func() winCand { c := base; c.iconic = true; return c }(), false},
 		{"其他虚拟桌面（cloaked）", func() winCand { c := base; c.cloaked = true; return c }(), false},
-		{"本进程窗口", func() winCand { c := base; c.pid = self; return c }(), false},
+		{"本进程辅助窗口", func() winCand { c := base; c.pid = self; return c }(), false},
 		{"拿不到 PID", func() winCand { c := base; c.pid = 0; return c }(), false},
 		{"工具窗口", func() winCand { c := base; c.exStyle = wsExToolWindow; return c }(), false},
 		{"无标题", func() winCand { c := base; c.titleLen = 0; return c }(), false},
@@ -79,8 +79,13 @@ func TestAcceptWindow(t *testing.T) {
 		{"任务栏", func() winCand { c := base; c.class = "Shell_TrayWnd"; return c }(), false},
 		{"空矩形", func() winCand { c := base; c.rect = gdiRect{Left: 10, Top: 10, Right: 10, Bottom: 10}; return c }(), false},
 	}
+	main := base
+	main.pid = self
+	if !acceptWindow(main, self, true) {
+		t.Fatal("主窗口应参与预选")
+	}
 	for _, c := range cases {
-		if got := acceptWindow(c.c, self); got != c.want {
+		if got := acceptWindow(c.c, self, false); got != c.want {
 			t.Fatalf("%s：got %v，期望 %v", c.name, got, c.want)
 		}
 	}

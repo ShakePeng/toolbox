@@ -129,8 +129,8 @@ func (a *app) startCapture() {
 	// 冻结画面里。
 	// 悬停选窗的候选列表要在覆盖层创建之前、紧挨着抓屏采集：
 	// 此刻覆盖层还不存在，列表和马上冻结的画面处在同一时刻。
-	// 本进程的窗口由平台层按 PID 排除。失败时返回空列表，只是没有悬停提示。
-	wins := listCaptureWindows(disp)
+	// 本进程仅允许主窗口参与预选。失败时返回空列表，只是没有悬停提示。
+	wins := listCaptureWindows(disp, a.win.NativeHandle())
 
 	pngData, img, err := captureRegion(disp, area)
 	if err != nil {

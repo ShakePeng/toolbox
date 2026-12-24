@@ -65,12 +65,11 @@ var pickDeniedClasses = map[string]struct{}{
 }
 
 // acceptWindow 决定一个顶层窗口是否参与悬停命中。
-func acceptWindow(c winCand, self uint32) bool {
+func acceptWindow(c winCand, self uint32, isMain bool) bool {
 	if !c.visible || c.iconic || c.cloaked {
 		return false
 	}
-	// 本进程的窗口（主窗口、贴图、托盘等）不参与。
-	if c.pid == 0 || c.pid == self {
+	if c.pid == 0 || (c.pid == self && !isMain) {
 		return false
 	}
 	if c.exStyle&wsExToolWindow != 0 {
@@ -89,7 +88,7 @@ func acceptWindow(c winCand, self uint32) bool {
 
 // listCaptureWindowsPlatform 返回当前所有可见应用窗口的屏幕 DIP 矩形。
 // 按 EnumWindows 的枚举顺序返回（实际为 z 序自上而下）。
-func listCaptureWindowsPlatform(disp mygo.Display) []mygo.Rectangle {
+func listCaptureWindowsPlatform(disp mygo.Display, mainHandle uintptr) []mygo.Rectangle {
 	if disp.ID == 0 || disp.Bounds.Width <= 0 || disp.Bounds.Height <= 0 {
 		return nil
 	}
@@ -103,7 +102,7 @@ func listCaptureWindowsPlatform(disp mygo.Display) []mygo.Rectangle {
 	var out []mygo.Rectangle
 	enumWindows(func(hwnd uintptr) {
 		c := windowCandidate(hwnd)
-		if !acceptWindow(c, self) {
+		if !acceptWindow(c, self, hwnd == mainHandle) {
 			return
 		}
 		out = append(out, pixelRectToDIP(c.rect, mon.Monitor, disp))

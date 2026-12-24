@@ -27,14 +27,14 @@ const (
 // listCaptureWindows 枚举当前屏幕上的应用窗口，并兜底平台绑定可能出现的
 // panic：宁可让悬停选窗静默失效，也不能在 startCapture 里崩——那里不在
 // recoverAndClose 的保护范围内（覆盖层还没建立）。
-func listCaptureWindows(disp mygo.Display) (out []mygo.Rectangle) {
+func listCaptureWindows(disp mygo.Display, mainHandle uintptr) (out []mygo.Rectangle) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("枚举截图候选窗口失败：%v", r)
 			out = nil
 		}
 	}()
-	return listCaptureWindowsPlatform(disp)
+	return listCaptureWindowsPlatform(disp, mainHandle)
 }
 
 // clipWindowRect 把屏幕 DIP 矩形裁剪到截图区域 area，并转成覆盖层局部坐标。

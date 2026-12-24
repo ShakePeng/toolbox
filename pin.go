@@ -29,6 +29,16 @@ func pinBounds(area mygo.Rectangle, sel ui.Rect) (x, y, w, h int) {
 	if h < 1 {
 		h = 1
 	}
+	// 让贴图与原画面错开，靠近屏幕边缘时向空间更大的一侧移动。
+	offset := func(pos, start, end int) int {
+		const gap = 32
+		if end-pos < gap && pos-start > end-pos {
+			return max(start, pos-gap)
+		}
+		return min(end, pos+gap)
+	}
+	x = offset(x, area.X, area.X+area.Width-w)
+	y = offset(y, area.Y, area.Y+area.Height-h)
 	return
 }
 
@@ -110,10 +120,10 @@ func (p *pinWindow) view(c *ui.Context) {
 			return
 		}
 		btn := ui.Button(c.Key("pin-close"), "").Label("关闭").
-			Absolute().Right(6).Top(6).Size(22, 22).Radius(11).Padding(0).Center().
-			Background(ui.RGBA(0, 0, 0, 0.55))
+			Absolute().Right(6).Top(6).Size(30, 30).Radius(15).Padding(0).Center().
+			Background(ui.RGBA(220, 38, 38, 1)).Border(2, ui.RGBA(255, 255, 255, 1))
 		btn.Children(func() {
-			ui.Icon(c, icon("close")).FontSize(13).TextColor(ui.RGBA(255, 255, 255, 0.95))
+			ui.Icon(c, icon("close")).FontSize(18).TextColor(ui.RGBA(255, 255, 255, 1))
 		})
 		if btn.Clicked() {
 			p.close()
