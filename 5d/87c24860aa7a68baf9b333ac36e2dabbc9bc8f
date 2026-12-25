@@ -1,0 +1,25 @@
+CLAUDE.md
+  s_028adc0347e7ed::t_7d539dc61840d6 1
+AGENTS.md
+  s_028adc0347e7ed::t_551224bc919b98 1-3
+  s_028adc0347e7ed::t_969b34c680b75e 263-271,273-274,277-280
+  s_028adc0347e7ed::t_5aded70a7992b8 272,275-276
+  s_028adc0347e7ed::t_b028172c986a22 4-6,260-262
+  s_028adc0347e7ed::t_3b55076cbc5440 7-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "5d87c24860aa7a68baf9b333ac36e2dabbc9bc8f",
+  "prompts": {},
+  "sessions": {
+    "s_028adc0347e7ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5eecd899-9ad4-4d56-802f-1ac896474a92",
+        "model": "workbuddy/glm-5.4"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
