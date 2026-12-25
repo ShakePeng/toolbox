@@ -29,6 +29,7 @@ type builtinCommand struct {
 	Title    string   // 结果行标题
 	Desc     string   // 结果行副标题，也用于设置页说明
 	Icon     string   // icons.go 里的图标名
+	Tool     string   // launcherToolIcons 里对应的彩色图标名；为空时结果行使用 Icon
 	Keywords []string // 额外的模糊匹配词
 
 	Run func(s *launcherSession, arg string) error
@@ -40,11 +41,11 @@ type builtinCommand struct {
 // builtinCommandTable 返回全部内置命令。顺序决定同名命中时的优先级。
 func builtinCommandTable() []builtinCommand {
 	return []builtinCommand{
-		{ID: cmdChat, Names: []string{"chat", "AI快问"}, Title: "AI 快问", Desc: "打开内嵌的 DeepSeek 对话页面", Icon: "provider", Run: func(s *launcherSession, arg string) error {
+		{ID: cmdChat, Names: []string{"chat", "AI快问"}, Title: "AI 快问", Desc: "打开内嵌的 DeepSeek 对话页面", Icon: "provider", Tool: "chat", Run: func(s *launcherSession, arg string) error {
 			s.app.showChatWeb()
 			return nil
 		}},
-		{ID: cmdDiff, Names: []string{"diff", "文件对比"}, Title: "文件对比", Desc: "对比两个文件或两段文本", Icon: "file", Run: func(s *launcherSession, arg string) error {
+		{ID: cmdDiff, Names: []string{"diff", "文件对比"}, Title: "文件对比", Desc: "对比两个文件或两段文本", Icon: "file", Tool: "diff", Run: func(s *launcherSession, arg string) error {
 			s.app.showDiff(s.summonedFromFileManager, s.fileManagerWindow)
 			return nil
 		}},

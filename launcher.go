@@ -952,12 +952,12 @@ func (s *launcherSession) resultRow(c *ui.Context, i int) {
 
 func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
 	if item.kind == launcherKindCommand {
-		if item.command == cmdChat {
-			ui.Image(c, launcherToolIcons["chat"]).Size(28, 28)
-			return
-		}
 		if cmd, ok := lookupBuiltinCommand(item.command); ok {
-			iconTile(c, cmd.Icon, 28, 8, colAccentSoft, colAccentStr)
+			if toolIcon := launcherToolIcons[cmd.Tool]; toolIcon != nil {
+				ui.Image(c, toolIcon).Size(28, 28)
+			} else {
+				iconTile(c, cmd.Icon, 28, 8, colAccentSoft, colAccentStr)
+			}
 			return
 		}
 		iconTile(c, "launcher", 28, 8, colBgSoft, colTextSoft)
