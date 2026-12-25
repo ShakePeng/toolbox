@@ -1,0 +1,21 @@
+mygo.json
+  s_028adc0347e7ed::t_c1939c7ae9deaf 4
+CHANGELOG.md
+  s_028adc0347e7ed::t_50dd5e3a96b754 3-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "50b40e5d49a92114fdd9e0105b16753449f095a9",
+  "prompts": {},
+  "sessions": {
+    "s_028adc0347e7ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5eecd899-9ad4-4d56-802f-1ac896474a92",
+        "model": "unknown"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
