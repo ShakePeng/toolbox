@@ -1,0 +1,20 @@
+translation_window.go
+  s_028adc0347e7ed::t_1ac60fee4078e3 532
+  s_028adc0347e7ed::t_527b9d479348d4 529-531
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "aba02c68af2fbbb76c29bc8d28e022b35d8fa2f1",
+  "prompts": {},
+  "sessions": {
+    "s_028adc0347e7ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5eecd899-9ad4-4d56-802f-1ac896474a92",
+        "model": "workbuddy/glm-5.4"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
