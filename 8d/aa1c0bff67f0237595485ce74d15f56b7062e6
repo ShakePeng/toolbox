@@ -1,0 +1,24 @@
+launcher.go
+  s_028adc0347e7ed::t_cf6e63a39b9728 956-958
+  s_028adc0347e7ed::t_cd2239d74db01c 959-960
+launcher_commands.go
+  s_028adc0347e7ed::t_14eb71ab657a5b 48
+  s_028adc0347e7ed::t_1d3c342d5a06e0 44
+  s_028adc0347e7ed::t_af5f628c4f1ffe 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "8daa1c0bff67f0237595485ce74d15f56b7062e6",
+  "prompts": {},
+  "sessions": {
+    "s_028adc0347e7ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5eecd899-9ad4-4d56-802f-1ac896474a92",
+        "model": "workbuddy/glm-5.4"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
