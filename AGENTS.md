@@ -31,6 +31,9 @@ V3 宿主业务保留在根目录 `main` 包，`internal/plugin` 管理进程和
 
 ```bash
 # 开发
+# Windows 开发版统一用 MyGo 构建并启动，确保 EXE 内嵌任务栏图标，避免直接用 go build 启动。
+go tool mygo build -platform windows/amd64 -skip-installer
+Start-Process -FilePath '.\build\windows-amd64\Toolbox V3.exe' -ArgumentList '--dev'
 go tool mygo dev                       # 开发模式，改 Go 代码后自动重建
 bash scripts/dev.sh                    # macOS：用固定签名身份跑 dev（先执行 scripts/macos-signing.sh）
 

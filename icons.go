@@ -11,6 +11,11 @@ import (
 //go:embed resources/icon.png
 var iconPNG []byte
 
+//go:embed resources/features/store-new.svg
+var storeNewSVG []byte
+
+var storeNewIcon = ui.MustParseSVG(storeNewSVG)
+
 var (
 	//go:embed resources/features/translate.svg
 	translateSVG []byte
@@ -67,6 +72,7 @@ var forkIcon = func() ui.ImageSource {
 
 // iconSVG 是以 currentColor 描边的轻量线性图标，风格对齐原 UiIcon。
 var iconSVG = map[string]string{
+	"store-refresh":  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a9 9 0 0 1 15-4l3 3m0-6v6h-6M21 14a9 9 0 0 1-15 4l-3-3m0 6v-6h6"/></svg>`,
 	"toolbox":        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V4h8v3M2 13h20M9 11v4m6-4v4"/></svg>`,
 	"store":          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 3h16l2 6a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 9zM4 13v8h16v-8M9 21v-6h6v6"/></svg>`,
 	"home":           `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>`,

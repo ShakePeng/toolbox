@@ -270,12 +270,9 @@ func (a *app) contentPad(c *ui.Context) float32 {
 // contentWidth 估算工作区可用宽度（= 窗口宽 - 侧栏 - 左右内边距，封顶 1120）。
 func (a *app) contentWidth(c *ui.Context) float32 {
 	pad := a.contentPad(c)
-	w := a.winWidth(c) - a.sidebarWidth(c) - 2*pad
+	w := min(a.winWidth(c)-a.sidebarWidth(c), 1120) - 2*pad
 	if w < 0 {
 		w = 0
-	}
-	if w > 1120 {
-		w = 1120
 	}
 	return w
 }
@@ -332,14 +329,17 @@ func (a *app) navItem(c *ui.Context, it sectionItem) {
 			ui.Icon(c, icon(it.icon)).FontSize(18).TextColor(ic)
 			ui.Text(c, it.label).FontSize(13).TextColor(lc)
 		})
+		if it.id == "store" && a.storePage.hasUpdates() {
+			ui.Image(c, storeNewIcon).Size(35, 15).Absolute().Top(5).Right(8).Label("有插件可更新").IgnoreInput(true)
+		}
 	})
 	if b.Clicked() {
 		a.section = it.id
 		switch it.id {
 		case "store":
-			a.loadStore(&a.storePage, false)
+			a.loadStore(&a.storePage, storeCached)
 		case "local-store":
-			a.loadStore(&a.localStorePage, false)
+			a.loadStore(&a.localStorePage, storeCached)
 		}
 	}
 }

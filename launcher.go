@@ -1117,27 +1117,97 @@ type homeFeature struct {
 	hasSettings             bool
 }
 
-// 分类只显示有匹配项的标签。搜索或卸载使当前分类消失时回到全部。
-func categoryTabs(c *ui.Context, filter *string, counts map[string]int, total int, state string, stateCount int) {
+// 按文字和数量徽标的宽度分配空间，溢出时保留两端的固定筛选项。
+func categoryTabs(c *ui.Context, width float32, filter *string, counts map[string]int, total int, state string, stateCount int) {
 	if *filter != state && counts[*filter] == 0 {
 		*filter = ""
 	}
-	tab := func(id, label string, count int) {
-		b := ui.Button(c.Key("filter-"+label), fmt.Sprintf("%s  %d", label, count)).Label(label).Height(32).Padding(0, 8).Radius(8).Border(0, ui.Transparent).Background(ui.Transparent).TextColor(colTextSoft)
-		if *filter == id {
-			b.Background(colAccentSoft).TextColor(colAccentStr).Bold()
-		}
-		if b.Clicked() {
-			*filter = id
-		}
+	type tab struct {
+		id, label string
+		count     int
+		width     float32
 	}
-	tab("", "全部", total)
+	newTab := func(id, label string, count int) tab {
+		w, _ := c.MeasureText(0, ui.Span{Text: label, Size: 13, Weight: 600})
+		// 数字徽标至少 18px，左右留白和标签间距共 22px。
+		return tab{id, label, count, w + 22 + max(18, float32(len(fmt.Sprint(count)))*7+8)}
+	}
+	all, status := newTab("", "全部", total), newTab(state, state, stateCount)
+	available := width - all.width - status.width - 16
+	var tabs []tab
+	var used float32
 	for _, category := range sdk.Categories {
 		if n := counts[category.ID]; n > 0 {
-			tab(category.ID, category.Name, n)
+			t := newTab(category.ID, category.Name, n)
+			tabs = append(tabs, t)
+			used += t.width
 		}
 	}
-	tab(state, state, stateCount)
+	visible := len(tabs)
+	if used > available {
+		// 按最长的隐藏项预留徽标和箭头，切换选项时不让其他标签来回跳动。
+		var reserve float32
+		for visible > 0 && used+reserve > available {
+			visible--
+			used -= tabs[visible].width
+			reserve = max(reserve, tabs[visible].width+16)
+		}
+	}
+	draw := func(t tab, more bool) {
+		active := t.id == *filter
+		fg, bg, badge := colTextSoft, colBgSoft, colTextSoft
+		if active {
+			fg, bg, badge = colAccentStr, colAccentSoft, colAccentStr
+		}
+		key := t.id
+		if more {
+			key = "more"
+		}
+		b := ui.Button(c.Key("filter-"+key), "").Label(t.label).Width(t.width).Height(36).MinHeight(36).Padding(0).Border(0, ui.Transparent).Background(ui.Transparent).Center()
+		b.Children(func() {
+			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, t.label).FontSize(13).TextColor(fg)
+				if t.count >= 0 {
+					ui.Row(c).Height(18).MinWidth(18).Padding(0, 4).Center().Radius(6).Background(bg).Children(func() {
+						ui.Text(c, fmt.Sprint(t.count)).FontSize(11).TextColor(badge)
+					})
+				}
+				if more {
+					ui.Icon(c, icon("chevron-down")).FontSize(11).TextColor(fg)
+				}
+			})
+			if active {
+				ui.Box(c).Absolute().Left(5).Right(5).Bottom(0).Height(3).Radius(2).Background(colAccent)
+			}
+		})
+		if more {
+			b.Menu(func(m *ui.Menu) {
+				for _, option := range tabs[visible:] {
+					if m.Item(fmt.Sprintf("%s  %d", option.label, option.count)).Checked(*filter == option.id).Chosen() {
+						*filter = option.id
+					}
+				}
+			})
+		} else if b.Clicked() {
+			*filter = t.id
+		}
+	}
+	draw(all, false)
+	for _, t := range tabs[:visible] {
+		draw(t, false)
+	}
+	if visible < len(tabs) {
+		more := tab{id: "more", label: "更多", count: -1, width: 62}
+		for _, t := range tabs[visible:] {
+			if t.id == *filter {
+				more = t
+				more.width += 16
+			}
+		}
+		draw(more, true)
+	}
+	ui.Box(c).Width(1).Height(16).Margin(0, 7).Background(colLineStrong)
+	draw(status, false)
 }
 
 func (a *app) homeFeaturesGroup(c *ui.Context) {
@@ -1188,8 +1258,8 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 			add(p.manifest.CategoryID(), homeFeature{id: string(cmd.ID), title: cmd.Title, desc: cmd.Desc, plugin: id, hasSettings: true})
 		}
 	}
-	ui.Row(c).Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
-		categoryTabs(c, &a.featureFilter, counts, total, "已启用", enabled)
+	ui.Row(c).AlignItems(ui.Center).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
+		categoryTabs(c, a.contentWidth(c)-196, &a.featureFilter, counts, total, "已启用", enabled)
 		ui.Spacer(c)
 		ui.TextInput(c.Key("feature-search"), &a.featureQuery).Label("搜索功能").Placeholder("搜索功能或触发词").Width(190).Height(34)
 	})

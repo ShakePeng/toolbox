@@ -35,12 +35,12 @@ func TestHomeFeatureRows(t *testing.T) {
 		if tt.HasText("Fork 快速打开") {
 			t.Fatal("不应显示已关闭功能")
 		}
-		click("开发工具")
+		click("开发")
 		if !tt.HasText("文件对比") || tt.HasText("Fork 快速打开") {
 			t.Fatal("分类筛选失败")
 		}
 		click("全部")
-		click("折叠或展开效率工具")
+		click("折叠或展开效率")
 		if tt.HasText("Fork 快速打开") {
 			t.Fatal("折叠失败")
 		}

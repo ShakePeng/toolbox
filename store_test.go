@@ -13,6 +13,100 @@ import (
 	"toolbox/internal/store"
 )
 
+func TestStoreRefreshDelay(t *testing.T) {
+	if storeRefreshDelay(time.Time{}) != 0 || storeRefreshDelay(time.Now().Add(-13*time.Hour)) != 0 {
+		t.Fatal("无缓存或缓存过期时应立即检查")
+	}
+	if delay := storeRefreshDelay(time.Now().Add(-2 * time.Hour)); delay > 10*time.Hour || delay < 10*time.Hour-time.Minute {
+		t.Fatal("应从上次刷新成功开始计时", delay)
+	}
+}
+
+func TestStoreUpdates(t *testing.T) {
+	item := store.Plugin{
+		Manifest: sdk.Manifest{ID: "demo", Name: "示例", APIVersion: sdk.APIVersion},
+		Version:  "1.1.0", Assets: map[string]store.Asset{storePlatform: {Entry: "demo", Size: 1000}},
+	}
+	view := storeView{
+		manager:   store.Manager{Platform: storePlatform, Host: "3.0.0"},
+		catalog:   store.Catalog{Plugins: []store.Plugin{item}},
+		installed: map[string]store.State{}, query: "不匹配", filter: "image",
+	}
+	if view.hasUpdates() {
+		t.Fatal("未安装插件不应触发更新提醒")
+	}
+	old := item
+	old.Version = "1.0.0"
+	view.installed[item.ID] = store.State{Current: old}
+	if !view.hasUpdates() {
+		t.Fatal("筛选结果不应影响更新提醒")
+	}
+	a := newTestApp()
+	a.storePage = view
+	tt := ui.NewTester(a.view, 900, 640)
+	tt.Frame()
+	nav, ok := tt.Find("插件商店")
+	badge, found := tt.Find("有插件可更新")
+	if !ok || !found || badge.X < nav.X+nav.W/2 || badge.Y >= nav.Y+nav.H/2 || badge.X+badge.W > nav.X+nav.W {
+		t.Fatal("更新徽标应在侧栏商店入口右上角", nav, badge)
+	}
+	if os.Getenv("RENDER") != "" {
+		f, err := os.Create(".mygo/store-update.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	view.catalog.Plugins[0].MinHost = "4.0.0"
+	if view.hasUpdates() {
+		t.Fatal("不兼容的版本不应触发提醒")
+	}
+	view.catalog.Plugins[0] = item
+	view.installed[item.ID] = store.State{Current: item}
+	tt.Frame()
+	if view.hasUpdates() || tt.HasText("有插件可更新") {
+		t.Fatal("更新完成后应取消提醒")
+	}
+}
+
+func TestCategoryOverflow(t *testing.T) {
+	a := newTestApp()
+	a.section = "store"
+	for _, category := range sdk.Categories {
+		a.storePage.catalog.Plugins = append(a.storePage.catalog.Plugins, store.Plugin{
+			Manifest: sdk.Manifest{ID: category.ID, Category: category.ID, Name: "示例插件-" + category.ID, APIVersion: sdk.APIVersion},
+			Version:  "0.1.0", Assets: map[string]store.Asset{storePlatform: {Size: 1000}},
+		})
+	}
+	tt := ui.NewTester(a.view, 900, 760)
+	tt.Frame()
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("音视频  1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("示例插件-media") || tt.HasText("示例插件-ai") {
+		t.Fatal("更多分类筛选错误", tt.Texts())
+	}
+	all, ok := tt.Find("全部")
+	for _, label := range []string{"音视频", "已安装"} {
+		r, found := tt.Find(label)
+		if !ok || !found || r.Y != all.Y || r.X+r.W > 900 {
+			t.Fatal("分类栏应保持单行", label, r, all)
+		}
+	}
+	wide := ui.NewTester(a.view, 1440, 760)
+	wide.Frame()
+	if _, overflow := wide.Find("更多"); overflow || !wide.HasText("网络") || !wide.HasText("示例插件-media") {
+		t.Fatal("宽窗口应展开全部分类并保留选择", wide.Texts())
+	}
+}
+
 func TestPluginStore(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		a := newTestApp()
@@ -70,10 +164,10 @@ func TestPluginStore(t *testing.T) {
 			}
 		}
 		snapshot("store")
-		if tt.HasText("网络工具") || tt.HasText("图片工具") {
+		if tt.HasText("网络") || tt.HasText("图片") {
 			t.Fatal("空分类应隐藏")
 		}
-		if err := tt.Click("开发工具"); err != nil {
+		if err := tt.Click("开发"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -140,9 +234,10 @@ func TestPluginStore(t *testing.T) {
 		if !tt.HasText("没有匹配的插件") {
 			t.Fatal(tt.Texts())
 		}
+		before, ok := tt.Find("刷新插件索引")
 		a.storePage.refreshing = true
 		tt.Frame()
-		if !tt.HasText("刷新中…") {
+		if after, found := tt.Find("刷新中…"); !ok || !found || before != after || after.W != 34 || after.H != 34 {
 			t.Fatal("刷新时应显示加载状态", tt.Texts())
 		}
 		a.storePage.refreshing = false

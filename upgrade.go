@@ -81,9 +81,7 @@ func (a *app) resumeUpgrade(refresh bool) {
 			}
 			a.recordRestored()
 			a.syncPlugins()
-			if a.section == "store" {
-				a.loadStore(page, false)
-			}
+			a.loadStore(page, storeCached)
 			if len(a.settings.PendingPlugins) > 0 {
 				a.notify("部分插件待恢复，请在插件商店重试")
 			} else {

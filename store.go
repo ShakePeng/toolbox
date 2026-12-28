@@ -18,6 +18,7 @@ import (
 )
 
 const storePlatform = runtime.GOOS + "-" + runtime.GOARCH
+const storeRefreshInterval = 12 * time.Hour
 
 func parsePluginIcon(data string) *ui.SVG {
 	if data == "" || len(data) > 32768 {
@@ -41,18 +42,19 @@ func pluginIcon(c *ui.Context, svg *ui.SVG, size float32) {
 // storeView 是一个商店页面的状态。线上商店与本地插件商店各持一份，
 // 索引、安装目录和已安装状态互不共享。
 type storeView struct {
-	icons      map[string]*ui.SVG
-	ctx        context.Context
-	manager    store.Manager
-	installed  map[string]store.State
-	ready      bool
-	catalog    store.Catalog
-	query      string
-	filter     string
-	request    int
-	failed     bool
-	refreshing bool
-	local      bool
+	icons        map[string]*ui.SVG
+	ctx          context.Context
+	manager      store.Manager
+	installed    map[string]store.State
+	ready        bool
+	catalog      store.Catalog
+	query        string
+	filter       string
+	request      int
+	failed       bool
+	refreshing   bool
+	refreshTimer *time.Timer
+	local        bool
 }
 
 func (v *storeView) key() string {
@@ -60,6 +62,18 @@ func (v *storeView) key() string {
 		return "local-store"
 	}
 	return "store"
+}
+
+// 提醒覆盖全部已安装插件，不受当前搜索和分类筛选影响。
+func (v *storeView) hasUpdates() bool {
+	for _, item := range v.catalog.Plugins {
+		current := v.installed[item.ID].Current
+		if current.ID != "" && item.APIVersion == sdk.APIVersion &&
+			store.Newer(item.Version, current.Version) && v.manager.Verify(item) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *app) initStore() {
@@ -96,8 +110,33 @@ func (a *app) initStore() {
 			}
 			a.syncPlugins()
 			a.resumeUpgrade(false)
+			a.loadStore(&a.storePage, storeCached)
 		})
 	}()
+}
+
+// 手动刷新和自动刷新共用一个计时器，避免两次请求紧挨着发生。
+func (a *app) scheduleStoreRefresh(delay time.Duration) {
+	view := &a.storePage
+	if view.refreshTimer != nil {
+		view.refreshTimer.Reset(delay)
+		return
+	}
+	ctx := view.ctx
+	timer := time.AfterFunc(delay, func() {
+		a.win.Update(func() {
+			if a.quitting || ctx.Err() != nil || view.refreshing {
+				return
+			}
+			if a.storeBusy != "" || devMode && a.settings.LocalDebug {
+				view.refreshTimer.Reset(5 * time.Minute)
+				return
+			}
+			a.loadStore(view, storeAutomatic)
+		})
+	})
+	view.refreshTimer = timer
+	context.AfterFunc(ctx, func() { timer.Stop() })
 }
 
 // syncPlugins 按 dev-plugins > local-store > store 的优先级合并插件，同 ID 只注册一份。
@@ -243,23 +282,33 @@ func (a *app) changePlugin(view *storeView, item store.Plugin, remove bool) {
 	}()
 }
 
-func (a *app) loadStore(view *storeView, refresh bool) {
-	if a.win == nil || a.configPath == "" {
+type storeLoadMode int
+
+const (
+	storeCached storeLoadMode = iota
+	storeManual
+	storeAutomatic
+)
+
+func (a *app) loadStore(view *storeView, mode storeLoadMode) {
+	if a.win == nil || a.configPath == "" || view.refreshing {
 		return
 	}
 	view.request++
 	request := view.request
 	path := filepath.Join(view.manager.Dir, "index.json")
 	manager, ctx := view.manager, view.ctx
-	onlineRefresh := refresh && !manager.Local
+	onlineRefresh := mode != storeCached && !manager.Local
+	firstRead := !manager.Local && view.refreshTimer == nil
 	if onlineRefresh {
 		view.refreshing = true
 	}
 	go func() {
 		var catalog store.Catalog
 		var err error
+		var modified time.Time
 		// 本地商店只读磁盘上的候选索引；线上商店的刷新才联网。
-		if refresh && !manager.Local {
+		if onlineRefresh {
 			catalog, err = manager.Refresh(ctx)
 		} else {
 			f, e := os.Open(path)
@@ -267,6 +316,13 @@ func (a *app) loadStore(view *storeView, refresh bool) {
 			if err == nil {
 				defer f.Close()
 				catalog, err = store.Read(f)
+				if err == nil && firstRead {
+					if info, statErr := f.Stat(); statErr == nil {
+						modified = info.ModTime()
+					} else {
+						log.Printf("读取插件索引时间失败：%v", statErr)
+					}
+				}
 			} else if errors.Is(err, os.ErrNotExist) {
 				err = nil
 			}
@@ -275,11 +331,19 @@ func (a *app) loadStore(view *storeView, refresh bool) {
 			log.Printf("读取插件索引失败：%v", err)
 		}
 		a.win.Update(func() {
-			if request != view.request {
+			if a.quitting || request != view.request {
 				return
 			}
 			view.refreshing = false
-			view.failed = err != nil
+			if onlineRefresh {
+				a.scheduleStoreRefresh(storeRefreshInterval)
+			} else if firstRead {
+				// 首次读取磁盘缓存时按其剩余有效期计时，切换页面不重置。
+				a.scheduleStoreRefresh(storeRefreshDelay(modified))
+			}
+			if mode != storeAutomatic || err == nil {
+				view.failed = err != nil
+			}
 			if err == nil {
 				view.catalog = catalog
 				view.icons = map[string]*ui.SVG{}
@@ -287,7 +351,7 @@ func (a *app) loadStore(view *storeView, refresh bool) {
 					view.icons[item.ID] = parsePluginIcon(item.IconSVG)
 				}
 			}
-			if onlineRefresh {
+			if onlineRefresh && mode == storeManual {
 				if err != nil {
 					a.notify("刷新插件索引失败：" + err.Error())
 				} else {
@@ -296,6 +360,10 @@ func (a *app) loadStore(view *storeView, refresh bool) {
 			}
 		})
 	}()
+}
+
+func storeRefreshDelay(modified time.Time) time.Duration {
+	return min(storeRefreshInterval, max(0, time.Until(modified.Add(storeRefreshInterval))))
 }
 
 func (a *app) storeItems(view *storeView) ([]store.Plugin, int) {
@@ -350,17 +418,24 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 	ui.Row(c).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).FontSize(25).Bold()
 		ui.Spacer(c)
+		label := "刷新插件索引"
 		if view.refreshing {
-			ui.Spinner(c)
+			label = "刷新中…"
 		}
-		refreshLabel := "刷新"
-		if view.refreshing {
-			refreshLabel = "刷新中…"
+		refresh := ui.Button(c.Key(view.key()+"-refresh"), "").Label(label).Tooltip(label).
+			Size(34, 34).Padding(0).Radius(9).Background(colCard).Border(1, colLineStrong).Center().
+			Disabled(view.refreshing || a.storeBusy != "")
+		refresh.Children(func() {
+			arrow := ui.Icon(c, icon("store-refresh")).FontSize(18).TextColor(colAccentStr)
+			if view.refreshing {
+				c.AnimationFrame()
+				arrow.Rotate(float32(c.Now().Nanosecond()) * 360 / 1e9)
+			}
+		})
+		if refresh.Clicked() {
+			a.loadStore(view, storeManual)
 		}
-		if ghostBtn(c, refreshLabel).Disabled(view.refreshing || a.storeBusy == upgradeBusy).Label("刷新插件索引").Height(32).Clicked() {
-			a.loadStore(view, true)
-		}
-		ui.Box(c).Width(12)
+		ui.Box(c).Width(8)
 		ui.TextInput(c.Key(view.key()+"-search"), &view.query).Label("搜索插件").Placeholder("搜索插件名称、ID 或触发词").Width(248).Height(34)
 	})
 	if view.local {
@@ -372,8 +447,8 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 	for _, item := range items {
 		counts[item.CategoryID()]++
 	}
-	ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
-		categoryTabs(c, &view.filter, counts, len(items), "已安装", installed)
+	ui.Row(c).AlignItems(ui.Center).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
+		categoryTabs(c, a.contentWidth(c), &view.filter, counts, len(items), "已安装", installed)
 	})
 	if !view.local && len(a.settings.PendingPlugins) > 0 {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -603,7 +678,7 @@ func (a *app) setLocalDebug(on bool) {
 	if on {
 		if a.section == "store" {
 			a.section = "local-store"
-			a.loadStore(&a.localStorePage, false)
+			a.loadStore(&a.localStorePage, storeCached)
 		}
 		a.startDevWatch()
 		a.loadLocalStore()
@@ -612,7 +687,7 @@ func (a *app) setLocalDebug(on bool) {
 	}
 	if a.section == "local-store" {
 		a.section = "store"
-		a.loadStore(&a.storePage, false)
+		a.loadStore(&a.storePage, storeCached)
 	}
 	a.stopDevWatch()
 	a.localStorePage.installed = map[string]store.State{}
