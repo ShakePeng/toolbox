@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"path/filepath"
 	"reflect"
@@ -91,7 +92,11 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 		p := old[m.ID]
 		if p == nil || !reflect.DeepEqual(p.manifest, m) {
 			child, stop := context.WithCancel(ctx)
-			p = &devPlugin{manifest: m, process: plugin.Process{Path: m.Entry, Development: strings.HasSuffix(filepath.Dir(m.Entry), "dev-plugins")}, ctx: child, stop: stop}
+			p = &devPlugin{manifest: m, process: plugin.Process{ID: m.ID, Path: m.Entry, Development: strings.HasSuffix(filepath.Dir(m.Entry), "dev-plugins")}, ctx: child, stop: stop}
+			if a.logs != nil {
+				p.process.DebugLog = devMode
+				p.process.NewStderr = func() io.WriteCloser { return a.logs.pluginWriter(m.ID) }
+			}
 			p.icon = parsePluginIcon(m.IconSVG)
 			log.Printf("注册插件 %s，触发词 %s", m.ID, keyword)
 			changed = true
@@ -196,7 +201,6 @@ func (a *app) callPlugin(p *devPlugin, cmd sdk.Command) {
 		ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 		defer cancel()
 		if _, err := p.process.Call(ctx, cmd); err != nil && p.ctx.Err() == nil {
-			log.Printf("调用插件 %s：%v", p.manifest.ID, err)
 			a.win.Update(func() {
 				if a.plugins[p.manifest.ID] == p {
 					a.notify(p.manifest.Name + "调用失败")

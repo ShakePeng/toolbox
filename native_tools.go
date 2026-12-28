@@ -35,7 +35,7 @@ func (a *app) openCompressor(paths []string) {
 }
 
 // 只通过匿名管道发送已启用的翻译服务，不缓存原文和凭据到重载参数。
-func (a *app) sendTranslation(text, mode string) {
+func (a *app) sendTranslation(traceID, text, mode string) {
 	p := a.plugins["translate"]
 	if p == nil || a.storeBusy == "translate" {
 		return
@@ -47,7 +47,7 @@ func (a *app) sendTranslation(text, mode string) {
 	}
 	a.translationSeq++
 	seq := a.translationSeq
-	cmd := sdk.Command{Action: "open", Light: a.settings.LightTheme, Args: []string{text, a.settings.TargetLang, mode}, Data: data}
+	cmd := sdk.Command{TraceID: traceID, Action: "open", Light: a.settings.LightTheme, Args: []string{text, a.settings.TargetLang, mode}, Data: data}
 	var send func()
 	send = func() {
 		if a.quitting || a.translationSeq != seq || a.plugins["translate"] != p || a.storeBusy == "translate" && cmd.Action == "open" {
@@ -71,7 +71,7 @@ func (a *app) sendTranslation(text, mode string) {
 					return
 				}
 				if r.Visible {
-					cmd = sdk.Command{Action: "status", Light: a.settings.LightTheme}
+					cmd = sdk.Command{TraceID: request.TraceID, Action: "status", Light: a.settings.LightTheme}
 					time.AfterFunc(350*time.Millisecond, func() { a.win.Update(send) })
 				}
 			})
@@ -90,29 +90,30 @@ func (a *app) startCapture() {
 		a.notify("截图插件未安装，请在插件商店安装")
 		return
 	}
+	traceID := sdk.NewTraceID()
 	p := a.plugins["translate"]
 	if p == nil || !p.process.Running() {
-		a.captureWithPlugin()
+		a.captureWithPlugin(traceID)
 		return
 	}
 	light := a.settings.LightTheme
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 2*time.Second)
 		defer cancel()
-		_, err := p.process.Call(ctx, sdk.Command{Action: "hide", Light: light})
+		_, err := p.process.Call(ctx, sdk.Command{TraceID: traceID, Action: "hide", Light: light})
 		a.win.Update(func() {
 			if err != nil {
 				a.notify("收起翻译浮窗失败：" + err.Error())
 				return
 			}
 			if !a.quitting && a.settings.ScreenshotEnabled {
-				a.captureWithPlugin()
+				a.captureWithPlugin(traceID)
 			}
 		})
 	}()
 }
 
-func (a *app) captureWithPlugin() {
+func (a *app) captureWithPlugin(traceID string) {
 	p := a.plugins["screenshot"]
 	if p == nil {
 		a.notify("截图插件未安装，请在插件商店安装")
@@ -124,7 +125,7 @@ func (a *app) captureWithPlugin() {
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 		defer cancel()
-		_, err := p.process.Call(ctx, sdk.Command{Action: "open"})
+		_, err := p.process.Call(ctx, sdk.Command{TraceID: traceID, Action: "open"})
 		if err != nil {
 			a.win.Update(func() {
 				if a.quitting || a.plugins["screenshot"] != p || !a.settings.ScreenshotEnabled {

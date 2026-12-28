@@ -13,10 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 单个日志文件的上限。超过后下一次启动时把旧文件改名为 .1，
-// 只保留一份历史，避免长期运行时日志无限增长。
-const logMaxBytes = 2 << 20
-
 func logFilePath() (string, error) {
 	dir, err := mygo.App.Path(mygo.PathLogs)
 	if err != nil {
@@ -25,22 +21,15 @@ func logFilePath() (string, error) {
 	return filepath.Join(dir, "toolbox.log"), nil
 }
 
-func setupLogging() {
+func setupLogging() *logStore {
 	path, err := logFilePath()
 	if err != nil {
 		log.Printf("定位日志文件失败：%v", err)
-		return
+		return nil
 	}
-	if fi, err := os.Stat(path); err == nil && fi.Size() > logMaxBytes {
-		_ = os.Rename(path, path+".1")
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
-	// 文件放在前面：MultiWriter 遇到第一个写入错误就会停止，
-	// Windows GUI 进程写 stderr 会失败，不能让它挡住文件写入。
-	log.SetOutput(io.MultiWriter(f, os.Stderr))
+	store := newLogStore(filepath.Dir(path))
+	log.SetOutput(store)
+	return store
 }
 
 type logPreview struct {
@@ -48,7 +37,7 @@ type logPreview struct {
 	scroll     ui.ScrollState
 }
 
-// 日志只在启动时轮转，长时间运行后只读取尾部，避免整份日志参与排版。
+// 长时间运行后只读取尾部，避免整份日志参与排版。
 const logPreviewBytes = 32 << 10
 
 func readLogTail(path string) (string, error) {

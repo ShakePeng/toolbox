@@ -2,10 +2,13 @@ package main
 
 import (
 	"fmt"
+	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -307,7 +310,9 @@ func (s *launcherSession) ensureProjects(src launcherProjectSource) {
 	win := s.win
 	s.projectsLoading = true
 	go func() {
+		start := time.Now()
 		projects, errs := scanProjectFolders(roots, launcherMaxProjects, src.gitOnly)
+		log.Printf("项目扫描 pluginId=%s traceId=%s projects=%d errors=%d durationMs=%d", src.id, sdk.NewTraceID(), len(projects), len(errs), time.Since(start).Milliseconds())
 		win.Update(func() {
 			if s.closed || s.app.quitting || s.projectGen != gen {
 				return

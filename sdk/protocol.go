@@ -11,10 +11,11 @@ import (
 const APIVersion = 1
 
 type Command struct {
-	Data   json.RawMessage `json:",omitempty"`
-	Action string
-	Light  bool
-	Args   []string
+	TraceID string          `json:"traceId,omitempty"`
+	Data    json.RawMessage `json:",omitempty"`
+	Action  string
+	Light   bool
+	Args    []string
 }
 
 type Reply struct {
@@ -42,7 +43,7 @@ func Serve(in io.Reader, out io.Writer, handle func(Command) Reply) error {
 		if err != nil {
 			return fmt.Errorf("读取宿主请求：%w", err)
 		}
-		if err := enc.Encode(handle(request)); err != nil {
+		if err := enc.Encode(dispatch(request, handle)); err != nil {
 			return fmt.Errorf("回复宿主：%w", err)
 		}
 	}

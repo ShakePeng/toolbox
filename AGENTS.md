@@ -68,7 +68,7 @@ V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包
 1. `newApp()` 创建全局状态，取得单实例锁；第二实例由 `OnSecondInstance` 唤起已有窗口。
 2. `SetLanguages("zh-Hans")`：项目没有 i18n 语言目录，不显式声明时 MyGo 自带的托盘/更新文案会回落英文。
 3. `mygo.Use(updaternative.Plugin)` 装配更新插件；`a.updatesOn = true` 是后续更新逻辑的开关。
-4. `setupLogging()` 必须在 `Run()` 之前：打包后的 Windows GUI 进程没有 stderr，日志要落盘到 `PathLogs`（`logging.go`，超过 2MB 时轮转成 `.log.1`）。
+4. `setupLogging()` 必须在 `Run()` 之前。宿主日志写入 `PathLogs/toolbox.log`，插件 stderr 按 ID 写入 `PathLogs/plugins/<id>.log`。由 `log_store.go` 异步写入，运行时按 5 MB 轮转，退出前排空队列。
 5. 主窗口关闭只隐藏（`OnClose` 里 `PreventDefault`）；`OnBeforeQuit` 设置 `quitting`，退出时才真正放行关闭。
 6. `ready()` 里加载配置、创建主窗口（`StateKey: "main"` 记住位置尺寸）、托盘、全局快捷键，并在开机自启时把 `LaunchAtLogin` 与 `mygo.App.OpenAtLogin()` 对账落盘。
 7. 主窗口只在「非登录拉起 + 未完成引导」时显示：`showMain := shouldShowMainOnLaunch(openedAtLogin, a.settings)`，`Hidden` 必须在 `NewWindow` 就写对——`NewWindow` 在 `Hidden:false` 时会自己 `settleShow`，只跳过末尾的 `Show()` 挡不住。隐藏主窗口时同时 `Dock.Hide()`。`hideMain()` 会顺手把 `HasCompletedOnboarding` 置 true，避免关窗后下次又弹。

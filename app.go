@@ -16,6 +16,7 @@ import (
 
 // app 是整个界面的状态。字段都在主线程读写：view 与各种回调。
 type app struct {
+	logs           *logStore
 	storePage      storeView
 	localStorePage storeView
 	// storeBusy 是全局插件操作锁（安装/卸载/旧版恢复），值为插件 ID 或 upgradeBusy。

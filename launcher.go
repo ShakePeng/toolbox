@@ -687,7 +687,10 @@ func (s *launcherSession) activate(i int) {
 			if s.openSearch == nil {
 				return
 			}
-			if err := s.openSearch(item.path); err != nil {
+			start := time.Now()
+			err := s.openSearch(item.path)
+			log.Printf("网页搜索 pluginId=web-search traceId=%s success=%t durationMs=%d", sdk.NewTraceID(), err == nil, time.Since(start).Milliseconds())
+			if err != nil {
 				s.notice = "打开浏览器失败：" + err.Error()
 				s.fitHeight()
 				s.refresh()
@@ -743,7 +746,9 @@ func (s *launcherSession) activate(i int) {
 			launch = s.launchTraeProject
 		}
 		if launch != nil {
+			start := time.Now()
 			err = launch(item.path)
+			log.Printf("打开项目 pluginId=%s traceId=%s success=%t durationMs=%d", s.projectSource, sdk.NewTraceID(), err == nil, time.Since(start).Milliseconds())
 		}
 	default:
 		if s.openPath != nil {
@@ -752,7 +757,7 @@ func (s *launcherSession) activate(i int) {
 	}
 	if err != nil {
 		s.notice = "打开失败：" + err.Error()
-		log.Printf("快速启动打开 %q 失败：%v", item.path, err)
+		log.Printf("快速启动打开失败，错误类型 %T", err)
 		s.fitHeight()
 		s.refresh()
 		return

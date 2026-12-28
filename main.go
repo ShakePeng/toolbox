@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"os"
 	"runtime"
 
 	"github.com/egoist/mygo"
@@ -30,7 +31,7 @@ func main() {
 		a.updatesOn = true
 	}
 	// 日志必须在 Run 之前接管：打包后的 Windows 版本没有 stderr。
-	setupLogging()
+	a.logs = setupLogging()
 	// 是否退出由主窗口的关闭设置决定，其他窗口关闭不影响托盘。
 	mygo.App.OnWindowAllClosed(func() {})
 	// 退出前先记下来：窗口的 OnClose 里要区分“用户关窗（隐藏）”和“应用退出（真关）”，
@@ -44,8 +45,16 @@ func main() {
 	})
 	mygo.App.OnSecondInstance(func([]string, string) { a.showLauncher() })
 	mygo.App.WhenReady(a.ready)
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
+	err := mygo.App.Run()
+	if err != nil {
+		log.Print(err)
+	}
+	// log.Fatal 会直接退出，必须先排空异步日志。
+	if a.logs != nil {
+		a.logs.close()
+	}
+	if err != nil {
+		os.Exit(1)
 	}
 }
 

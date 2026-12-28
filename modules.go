@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"github.com/ShakePeng/toolbox-plugins/sdk"
 	"image"
 	"image/color"
 	"image/draw"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/permissionflow"
@@ -92,11 +94,12 @@ func permissions() PermissionStatus {
 // translateClipboard 翻译剪贴板内容，供功能中心按钮使用。
 // 必须在点击/回车这类事件路径上调用：读剪贴板要求应用已 ready。
 func (a *app) translateClipboard() {
+	traceID := sdk.NewTraceID()
 	if reason := a.translationUnavailable(); reason != "" {
-		a.translationNotice(reason, false)
+		a.translationNotice(traceID, reason, false)
 		return
 	}
-	a.translateText(mygo.Clipboard.ReadText())
+	a.translateText(traceID, mygo.Clipboard.ReadText())
 }
 
 func (a *app) translationUnavailable() string {
@@ -111,44 +114,46 @@ func (a *app) translationUnavailable() string {
 
 // startTranslation 是全局快捷键与托盘入口：读取当前应用的选中文本再翻译。
 func (a *app) startTranslation() {
+	traceID := sdk.NewTraceID()
 	if reason := a.translationUnavailable(); reason != "" {
-		a.translationNotice(reason, false)
+		a.translationNotice(traceID, reason, false)
 		return
 	}
 	// macOS 的选区读取依赖辅助功能；没有权限时直接提示，避免 AX 返回难懂的错误码。
 	// Windows 走模拟 Ctrl+C，不需要授权。
 	if runtime.GOOS == "darwin" && !permissionflow.Allowed(permissionflow.Accessibility) {
-		a.translationNotice("需要辅助功能权限才能读取选中文本，请到翻译设置中授权", true)
+		a.translationNotice(traceID, "需要辅助功能权限才能读取选中文本，请到翻译设置中授权", true)
 		return
 	}
+	start := time.Now()
 	text, err := readSelectedText()
 	if err != nil {
 		// 这些失败都发生在浮窗打开之前，用浮窗提示，避免主窗口隐藏时毫无反馈。
-		log.Printf("%s: 读取选中文本失败：%v", appName, err)
-		a.translationNotice("读取选中文本失败："+err.Error(), true)
+		log.Printf("选区读取失败 pluginId=translate traceId=%s durationMs=%d", traceID, time.Since(start).Milliseconds())
+		a.translationNotice(traceID, "读取选中文本失败："+err.Error(), true)
 		return
 	}
-	log.Printf("%s: 划词翻译，%d 个字符", appName, len(text))
-	a.translateText(text)
+	log.Printf("选区读取完成 pluginId=translate traceId=%s bytes=%d durationMs=%d", traceID, len(text), time.Since(start).Milliseconds())
+	a.translateText(traceID, text)
 }
 
 // translateText 是所有入口的统一出口：全局快捷键传入选区文本，功能中心的
 // 「翻译剪贴板」按钮传入剪贴板内容。
-func (a *app) translateText(text string) {
+func (a *app) translateText(traceID, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		// 没拿到文本不算失败：打开浮窗的编辑态，让用户直接输入。
-		a.translationNotice("没有可翻译的文字，直接在这里输入要翻译的内容", true)
+		a.translationNotice(traceID, "没有可翻译的文字，直接在这里输入要翻译的内容", true)
 		return
 	}
-	a.sendTranslation(text, "text")
+	a.sendTranslation(traceID, text, "text")
 }
-func (a *app) translationNotice(msg string, allowEdit bool) {
+func (a *app) translationNotice(traceID, msg string, allowEdit bool) {
 	mode := "notice"
 	if allowEdit {
 		mode = "edit"
 	}
-	a.sendTranslation(msg, mode)
+	a.sendTranslation(traceID, msg, mode)
 }
 
 // onPermission 打开系统设置里的辅助功能授权页。

@@ -21,8 +21,11 @@ import (
 
 // Process 由宿主按需启动。管道上的一次请求必须完整收到回复才能发送下一条。
 type Process struct {
+	ID          string
 	Path        string
 	Development bool
+	NewStderr   func() io.WriteCloser
+	DebugLog    bool
 	running     atomic.Bool
 	mu          sync.Mutex
 	cmd         *exec.Cmd
@@ -43,6 +46,9 @@ func (p *Process) start() error {
 	cmd.Dir = filepath.Dir(p.Path)
 	cmd.Env = pluginEnv(p.Development)
 	cmd.Stderr = os.Stderr
+	if p.DebugLog {
+		cmd.Env = append(cmd.Env, "TOOLBOX_LOG_LEVEL=debug")
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -53,9 +59,19 @@ func (p *Process) start() error {
 		return err
 	}
 	cmd.Stdout = writer
+	var stderr io.WriteCloser
+	if p.NewStderr != nil {
+		stderr = p.NewStderr()
+		cmd.Stderr = stderr
+		// 子进程可能继承日志管道，不能因此无限等待退出。
+		cmd.WaitDelay = time.Second
+	}
 	err = cmd.Start()
 	writer.Close()
 	if err != nil {
+		if stderr != nil {
+			stderr.Close()
+		}
 		in.Close()
 		out.Close()
 		return err
@@ -65,7 +81,11 @@ func (p *Process) start() error {
 	p.enc, p.dec = json.NewEncoder(in), json.NewDecoder(out)
 	p.running.Store(true)
 	go func() {
-		if err := cmd.Wait(); err != nil {
+		err := cmd.Wait()
+		if stderr != nil {
+			stderr.Close()
+		}
+		if err != nil {
 			log.Printf("插件 %s 退出：%v", filepath.Base(cmd.Path), err)
 		}
 		p.running.Store(false)
@@ -75,7 +95,31 @@ func (p *Process) start() error {
 }
 
 // Call 在工作协程调用。超时后废弃整个会话，避免迟到的回复被下一次请求消费。
-func (p *Process) Call(ctx context.Context, c sdk.Command) (sdk.Reply, error) {
+func (p *Process) Call(ctx context.Context, c sdk.Command) (reply sdk.Reply, err error) {
+	if c.TraceID == "" {
+		c.TraceID = sdk.NewTraceID()
+	}
+	start := time.Now()
+	if c.Action != "status" {
+		log.Printf("插件调用 pluginId=%s traceId=%s action=%s", p.ID, c.TraceID, c.Action)
+	}
+	defer func() {
+		if err == nil && c.Action == "status" {
+			return
+		}
+		result := "ok"
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			result = "timeout"
+		case errors.Is(err, context.Canceled):
+			result = "cancelled"
+		case reply.Error != "":
+			result = "plugin_error"
+		case err != nil:
+			result = "process_error"
+		}
+		log.Printf("插件返回 pluginId=%s traceId=%s action=%s result=%s durationMs=%d", p.ID, c.TraceID, c.Action, result, time.Since(start).Milliseconds())
+	}()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -97,7 +141,6 @@ func (p *Process) Call(ctx context.Context, c sdk.Command) (sdk.Reply, error) {
 			return sdk.Reply{}, fmt.Errorf("启动插件：%w", err)
 		}
 	}
-	var reply sdk.Reply
 	result := make(chan error, 1)
 	go func() {
 		if first {
