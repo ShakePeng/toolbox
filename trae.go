@@ -35,7 +35,7 @@ func (a *app) traeCommand() string {
 	// 配置被手工改成内置命令时退回默认值，否则「命令 + 空格」永远进不了
 	// 项目模式。
 	cmd := strings.TrimSpace(a.settings.LauncherTraeCommand)
-	if cmd == "" || isBuiltinCommand(cmd) {
+	if cmd == "" || a.isBuiltinCommand(cmd) {
 		return "trae"
 	}
 	return cmd
@@ -161,8 +161,8 @@ type traeState struct {
 
 // detectTraeCommand 在后台检测命令并自动配置。结果通过 win.Update 回主线程。
 func (a *app) detectTraeCommand() {
-	if a == nil || !a.settings.LauncherTraeEnabled {
-		a.trae = traeState{}
+	if a == nil || a.configPlugin("trae") == nil || !a.settings.LauncherTraeEnabled {
+		a.trae = traeState{gen: a.trae.gen + 1}
 		a.refreshMain()
 		if a != nil && a.launcher != nil {
 			a.launcher.vscodeChanged()
@@ -210,7 +210,7 @@ func (a *app) detectTraeCommand() {
 
 // ensureTraeProbe 只在已启用且尚未得到结果时触发检测。
 func (a *app) ensureTraeProbe() {
-	if a == nil || !a.settings.LauncherTraeEnabled {
+	if a == nil || a.configPlugin("trae") == nil || !a.settings.LauncherTraeEnabled {
 		return
 	}
 	if a.trae.effective != "" || a.trae.checking || a.trae.checked {
@@ -220,7 +220,7 @@ func (a *app) ensureTraeProbe() {
 }
 
 func (a *app) traeStatusText() string {
-	if !a.settings.LauncherTraeEnabled {
+	if a.configPlugin("trae") == nil || !a.settings.LauncherTraeEnabled {
 		return "未开启"
 	}
 	if a.trae.checking {

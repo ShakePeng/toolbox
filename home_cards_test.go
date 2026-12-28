@@ -10,6 +10,7 @@ import (
 func TestHomeFeatureRows(t *testing.T) {
 	for _, w := range []int{900, 1080} {
 		a := newTestApp()
+		registerDiff(t, a)
 		a.settings.HasCompletedOnboarding = true
 		a.settings.LauncherForkEnabled = false
 		a.settings.LauncherVSCodeCommand = "myeditor"
@@ -60,6 +61,7 @@ func TestHomeFeatureRows(t *testing.T) {
 func TestModalProviderRows(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		a := newTestApp()
+		registerDiff(t, a)
 		a.settings.LightTheme = light
 		a.settings.HasCompletedOnboarding = true
 		a.featureModal = "translate"
@@ -95,6 +97,7 @@ func abs(n int) int {
 func TestLongFeatureModalClose(t *testing.T) {
 	for _, id := range []string{"websearch", "vscode"} {
 		a := newTestApp()
+		registerDiff(t, a)
 		a.featureModal = id
 		a.settings.LauncherWebSearchEnabled = true
 		a.settings.LauncherVSCodeEnabled = true

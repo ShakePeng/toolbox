@@ -37,23 +37,21 @@ func (a *app) projectSources() []launcherProjectSource {
 		return nil
 	}
 	var out []launcherProjectSource
-	if a.settings.LauncherVSCodeEnabled {
-		out = append(out, launcherProjectSource{
-			id: "vscode", label: "VS Code", prefix: a.vscodeCommand(),
-			folders: a.settings.LauncherVSCodeFolders,
-		})
-	}
-	if a.settings.LauncherForkEnabled {
-		out = append(out, launcherProjectSource{
-			id: "fork", label: "Fork", prefix: a.forkCommand(),
-			folders: a.settings.LauncherForkFolders, gitOnly: true,
-		})
-	}
-	if a.settings.LauncherTraeEnabled {
-		out = append(out, launcherProjectSource{
-			id: "trae", label: "Trae", prefix: a.traeCommand(),
-			folders: a.settings.LauncherTraeFolders,
-		})
+	for _, id := range []string{"vscode", "fork", "trae"} {
+		p := a.configPlugin(id)
+		if p == nil || !*a.pluginSwitch(id) {
+			continue
+		}
+		src := launcherProjectSource{id: id, label: p.manifest.Label, gitOnly: p.manifest.GitOnly}
+		switch id {
+		case "vscode":
+			src.prefix, src.folders = a.vscodeCommand(), a.settings.LauncherVSCodeFolders
+		case "fork":
+			src.prefix, src.folders = a.forkCommand(), a.settings.LauncherForkFolders
+		case "trae":
+			src.prefix, src.folders = a.traeCommand(), a.settings.LauncherTraeFolders
+		}
+		out = append(out, src)
 	}
 	return out
 }

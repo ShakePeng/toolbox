@@ -277,8 +277,8 @@ func (s *launcherSession) rebuildResults() {
 		return
 	}
 	s.projectSource = ""
-	// 完整的 chat 命令优先于同前缀的网页搜索和项目触发词。
-	if cmd, arg, ok := matchBuiltinCommand(s.query); ok && cmd.ID == cmdChat && arg != "" {
+	// 接受文本参数的完整插件命令优先于同前缀的网页搜索和项目触发词。
+	if cmd, arg, ok := s.app.matchBuiltinCommand(s.query); ok && cmd.AcceptsText && arg != "" {
 		s.results = []launcherItem{s.builtinItem(cmd, arg)}
 		s.selected = 0
 		s.fitHeight()
@@ -385,7 +385,7 @@ func (s *launcherSession) launcherActions() []launcherItem {
 		return nil
 	}
 	var items []launcherItem
-	if cmd, arg, ok := matchBuiltinCommand(q); ok && cmd.enabled(s.app) {
+	if cmd, arg, ok := s.app.matchBuiltinCommand(q); ok && cmd.enabled(s.app) {
 		items = append(items, s.builtinItem(cmd, arg))
 	}
 	// 补全图片压缩触发词后会保留尾部空格，此时仍需显示可执行的结果。
@@ -407,7 +407,7 @@ func (s *launcherSession) launcherActions() []launcherItem {
 		})
 	}
 	// 前缀命中时先补全，完整命中才打开窗口。
-	if s.app.settings.ImageCompress.Enabled {
+	if s.app.plugins["image-compress"] != nil && s.app.settings.ImageCompress.Enabled {
 		if prefix := s.app.imageCompressCommand(); strings.HasPrefix(strings.ToLower(prefix), strings.ToLower(q)) {
 			hint := "回车补全触发词"
 			if strings.EqualFold(prefix, q) {
@@ -459,7 +459,7 @@ func (s *launcherSession) builtinItem(cmd builtinCommand, arg string) launcherIt
 // runBuiltin 执行一条内置命令。KeepOpen 的命令（重建索引）跑完保留浮窗，
 // 其余命令执行后隐藏。
 func (s *launcherSession) runBuiltin(item launcherItem) {
-	cmd, ok := lookupBuiltinCommand(item.command)
+	cmd, ok := s.app.lookupBuiltinCommand(item.command)
 	if !ok || !cmd.enabled(s.app) {
 		return
 	}
@@ -481,7 +481,7 @@ func (s *launcherSession) runImageCompressCommand() {
 	if s.summonedFromFileManager {
 		// 选区是一次几十到几百毫秒的外部调用（osascript/PowerShell），
 		// 先开窗、后台带入，避免回车后浮窗卡住等它。
-		go s.app.enqueueFileManagerSelection(s.fileManagerWindow)
+		s.app.enqueueFileManagerSelection(s.fileManagerWindow)
 	}
 	s.hide()
 }
@@ -898,9 +898,9 @@ func (s *launcherSession) emptyHint() (string, string) {
 		return "正在建立文件索引…", "索引完成后会自动刷新结果。"
 	case s.appsErr != "":
 		return "加载应用失败", s.appsErr
-	case settings.LauncherVSCodeEnabled && strings.EqualFold(strings.TrimSpace(s.query), s.app.vscodeCommand()):
+	case s.app.configPlugin("vscode") != nil && settings.LauncherVSCodeEnabled && strings.EqualFold(strings.TrimSpace(s.query), s.app.vscodeCommand()):
 		return "输入 " + s.app.vscodeCommand() + " + 空格 搜索项目", "空格会进入 VS Code 项目模式。"
-	case settings.LauncherForkEnabled && strings.EqualFold(strings.TrimSpace(s.query), s.app.forkCommand()):
+	case s.app.configPlugin("fork") != nil && settings.LauncherForkEnabled && strings.EqualFold(strings.TrimSpace(s.query), s.app.forkCommand()):
 		return "输入 " + s.app.forkCommand() + " + 空格 搜索仓库", "空格会进入 Fork 项目模式，只列出 Git 仓库。"
 	case strings.TrimSpace(s.query) == "" && settings.LauncherSearchFiles && s.appsLoaded && len(s.apps) == 0:
 		return "输入关键字搜索文件", "没有找到已安装应用，文件搜索仍然可用。"
@@ -952,8 +952,10 @@ func (s *launcherSession) resultRow(c *ui.Context, i int) {
 
 func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
 	if item.kind == launcherKindCommand {
-		if cmd, ok := lookupBuiltinCommand(item.command); ok {
-			if toolIcon := launcherToolIcons[cmd.Tool]; toolIcon != nil {
+		if cmd, ok := s.app.lookupBuiltinCommand(item.command); ok {
+			if id, ok := strings.CutPrefix(cmd.Tool, "plugin-"); ok && s.app.plugins[id] != nil {
+				pluginIcon(c, s.app.plugins[id].icon, 28)
+			} else if toolIcon := launcherToolIcons[cmd.Tool]; toolIcon != nil {
 				ui.Image(c, toolIcon).Size(28, 28)
 			} else {
 				iconTile(c, cmd.Icon, 28, 8, colAccentSoft, colAccentStr)
@@ -1110,6 +1112,7 @@ func (a *app) disposeLauncher() {
 type homeFeature struct {
 	id, title, desc, status string
 	on                      *bool
+	plugin                  string
 	hasSettings             bool
 }
 
@@ -1122,30 +1125,45 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 			{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
 			{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
 			{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
-			{id: "chat", title: "AI 快问", desc: "打开内嵌的 DeepSeek 对话页面"},
-			{id: "diff", title: "文件对比", desc: "对比两个文件或两段文本"},
 		}},
 		{"搜索", []homeFeature{
-			{id: "websearch", title: "网页搜索", desc: "用触发词切换搜索引擎", on: &a.settings.LauncherWebSearchEnabled, hasSettings: true},
 			{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
 			{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
 		}},
-		{"开发工具", []homeFeature{
-			{id: "vscode", title: "VS Code 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherVSCodeEnabled, hasSettings: true},
-			{id: "trae", title: "Trae 快速打开", desc: "输入触发词和空格搜索项目", on: &a.settings.LauncherTraeEnabled, hasSettings: true},
-			{id: "fork", title: "Fork 快速打开", desc: "搜索并打开 Git 仓库", on: &a.settings.LauncherForkEnabled, hasSettings: true},
-		}},
+		{"开发工具", []homeFeature{}},
+	}
+	for _, id := range []string{"web-search", "vscode", "trae", "fork"} {
+		p := a.configPlugin(id)
+		if p == nil {
+			continue
+		}
+		f := homeFeature{id: id, title: p.manifest.Name, desc: p.manifest.Description, on: a.pluginSwitch(id), hasSettings: true}
+		if id == "web-search" {
+			f.id = "websearch"
+			groups[1].items = append([]homeFeature{f}, groups[1].items...)
+		} else {
+			groups[2].items = append(groups[2].items, f)
+		}
+	}
+	if len(groups[2].items) == 0 {
+		groups = groups[:2]
+	}
+	for _, cmd := range a.pluginCommands {
+		groups[0].items = append(groups[0].items, homeFeature{id: string(cmd.ID), title: cmd.Title, desc: cmd.Desc, plugin: strings.TrimPrefix(string(cmd.ID), "plugin-"), hasSettings: true})
 	}
 	query := strings.ToLower(strings.TrimSpace(a.featureQuery))
 	total, enabled := 0, 0
 	for i, group := range groups {
 		matches := group.items[:0]
 		for _, f := range group.items {
+			if (f.id == "translate" || f.id == "image-compress" || f.id == "screenshot") && a.plugins[f.id] == nil {
+				continue
+			}
 			if query != "" && !strings.Contains(strings.ToLower(f.title+" "+a.homeFeatureTrigger(f)), query) {
 				continue
 			}
 			total++
-			if f.on == nil || *f.on {
+			if a.homeFeatureOn(f) {
 				enabled++
 			}
 			matches = append(matches, f)
@@ -1183,7 +1201,7 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 		if a.featureFilter == "已启用" {
 			matches = matches[:0]
 			for _, f := range group.items {
-				if f.on == nil || *f.on {
+				if a.homeFeatureOn(f) {
 					matches = append(matches, f)
 				}
 			}
@@ -1231,7 +1249,11 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 
 func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
 	ui.Row(c.Key("home-feature-" + f.id)).MinHeight(48).Gap(10).AlignItems(ui.Center).Children(func() {
-		featureIcon(c, f.id)
+		if p := a.plugins[strings.TrimPrefix(f.id, "plugin-")]; strings.HasPrefix(f.id, "plugin-") && p != nil {
+			pluginIcon(c, p.icon, 32)
+		} else {
+			featureIcon(c, f.id)
+		}
 		ui.Text(c, f.title).FontSize(14).Bold().Width(138)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			if f.status != "" {
@@ -1253,17 +1275,16 @@ func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
 		if trigger := a.homeFeatureTrigger(f); trigger != "" {
 			pill(c, trigger, colBgSoft, colTextSoft)
 		}
-		ui.Row(c).Width(78).Justify(ui.End).Gap(10).AlignItems(ui.Center).Children(func() {
-			if f.id == "chat" || f.id == "diff" {
+		rightWidth := 78
+		if f.plugin != "" {
+			rightWidth = 176
+		}
+		ui.Row(c).Width(float32(rightWidth)).Justify(ui.End).Gap(10).AlignItems(ui.Center).Children(func() {
+			if strings.HasPrefix(f.id, "plugin-") {
 				if secondaryBtn(c, "打开", btnConfirm).Label("打开"+f.title).
 					MinHeight(30).Height(30).Padding(0, 12).Radius(8).FontSize(12).Clicked() {
-					if f.id == "chat" {
-						a.showChatWeb()
-					} else {
-						a.showDiff(false, 0)
-					}
+					a.openPlugin(a.plugins[strings.TrimPrefix(f.id, "plugin-")], nil)
 				}
-				return
 			}
 			if f.hasSettings {
 				gear := ui.Button(c.Key("home-gear-"+f.id), "").Label(f.title+"设置").Tooltip("设置").
@@ -1275,24 +1296,48 @@ func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
 					a.openFeatureModal(f.id)
 				}
 			}
-			if ui.Switch(c, f.on).Label(f.title + "开关").Changed() {
-				switch f.id {
-				case "translate", "screenshot":
-					a.afterFeatureChange(f.id)
-				case "image-compress":
-					a.afterImageCompressToggle()
-				case "vscode":
-					a.afterVSCodeToggle()
-				case "trae":
-					a.afterTraeToggle()
-				case "fork":
-					a.afterForkToggle()
-				default:
-					a.afterLauncherSourceChange()
-				}
-			}
+			a.featureSwitch(c, f)
 		})
 	})
+}
+
+// homeFeatureOn 返回功能行当前是否启用；插件行统一走 pluginEnabled。
+func (a *app) homeFeatureOn(f homeFeature) bool {
+	if f.plugin != "" {
+		return a.pluginEnabled(f.plugin)
+	}
+	return f.on == nil || *f.on
+}
+
+func (a *app) featureSwitch(c *ui.Context, f homeFeature) {
+	if f.plugin != "" {
+		on := a.pluginEnabled(f.plugin)
+		if ui.Switch(c, &on).Label(f.title + "开关").Changed() {
+			a.setPluginEnabled(f.plugin, on)
+			if on {
+				a.toast(f.title + " 已开启")
+			} else {
+				a.toast(f.title + " 已关闭")
+			}
+		}
+		return
+	}
+	if ui.Switch(c, f.on).Label(f.title + "开关").Changed() {
+		switch f.id {
+		case "translate", "screenshot":
+			a.afterFeatureChange(f.id)
+		case "image-compress":
+			a.afterImageCompressToggle()
+		case "vscode":
+			a.afterVSCodeToggle()
+		case "trae":
+			a.afterTraeToggle()
+		case "fork":
+			a.afterForkToggle()
+		default:
+			a.afterLauncherSourceChange()
+		}
+	}
 }
 
 func featureIcon(c *ui.Context, id string) {
@@ -1307,9 +1352,14 @@ func featureIcon(c *ui.Context, id string) {
 }
 
 func (a *app) homeFeatureTrigger(f homeFeature) string {
+	if id, ok := strings.CutPrefix(f.id, "plugin-"); ok {
+		text := "触发词 " + a.pluginKeyword(id)
+		if acc := a.pluginHotkey(id); acc != "" {
+			text += " · 快捷键 " + formatHotkey(acc)
+		}
+		return text
+	}
 	switch f.id {
-	case "chat", "diff":
-		return "触发词 " + f.id
 	case "translate":
 		return "快捷键 " + formatHotkey(a.settings.Hotkeys.Translate)
 	case "screenshot":
@@ -1378,6 +1428,9 @@ func (a *app) featureModalView(c *ui.Context) {
 	ui.Modal(c, &open, func() {
 		ui.Column(c).Width(width).Children(func() {
 			title := homeFeatureTitle(id)
+			if pluginID, ok := strings.CutPrefix(id, "plugin-"); ok {
+				title = a.pluginTitle(pluginID)
+			}
 			if settingsHeader(c, id, title, "关闭 "+title) {
 				open = false
 			}
@@ -1444,7 +1497,7 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 		a.langSelect(c)
 		// 只有 macOS 需要系统授权；Windows 读取选区走模拟 Ctrl+C，没有授权概念。
 		if runtime.GOOS == "darwin" {
-			a.permissionStrip(c, "辅助功能权限", "accessibility", permissions().Accessibility)
+			a.permissionStrip(c, "辅助功能权限", permissions().Accessibility)
 		}
 		a.providerList(c)
 	case "screenshot":
@@ -1452,11 +1505,8 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 			ui.Text(c, "开启后按快捷键进入截图标注。").FontSize(12).TextColor(colTextMuted)
 			return
 		}
+		// 屏幕录制权限由截图插件自己申请和提示，宿主不再重复检查。
 		a.hotkeyRecorder(c, "screenshot")
-		// Windows 的屏幕捕获不需要授权。
-		if runtime.GOOS == "darwin" {
-			a.permissionStrip(c, "屏幕录制权限", "screenRecording", permissions().ScreenRecording)
-		}
 	case "image-compress":
 		if !a.settings.ImageCompress.Enabled {
 			ui.Text(c, "开启后在启动器输入 "+a.imageCompressCommand()+"，或从这里打开图片压缩窗口。").
@@ -1464,6 +1514,7 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 			return
 		}
 		a.imageCompressCommandRow(c)
+		a.hotkeyRecorder(c, "plugin-image-compress")
 		settingsRow(c, "当前引擎", func() {
 			engine := "本地压缩"
 			if a.settings.ImageCompress.Engine == "tinypng" {
@@ -1478,6 +1529,7 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 				FontSize(12).TextColor(colTextMuted)
 			return
 		}
+		a.hotkeyRecorder(c, "plugin-web-search")
 		a.webSearchSettings(c)
 	case "vscode":
 		if !a.settings.LauncherVSCodeEnabled {
@@ -1486,6 +1538,7 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 			return
 		}
 		a.vscodeCommandRow(c)
+		a.hotkeyRecorder(c, "plugin-vscode")
 		a.vscodeFolderSection(c)
 	case "trae":
 		if !a.settings.LauncherTraeEnabled {
@@ -1494,6 +1547,7 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 			return
 		}
 		a.traeCommandRow(c)
+		a.hotkeyRecorder(c, "plugin-trae")
 		a.traeFolderSection(c)
 	case "fork":
 		if !a.settings.LauncherForkEnabled {
@@ -1502,8 +1556,39 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 			return
 		}
 		a.forkCommandRow(c)
+		a.hotkeyRecorder(c, "plugin-fork")
 		a.forkFolderSection(c)
+	default:
+		if pluginID, ok := strings.CutPrefix(id, "plugin-"); ok {
+			a.pluginSettingsBody(c, pluginID)
+		}
 	}
+}
+
+// pluginTitle 返回插件设置弹框的标题。
+func (a *app) pluginTitle(id string) string {
+	if p := a.plugins[id]; p != nil && p.manifest.Name != "" {
+		return p.manifest.Name
+	}
+	return "插件设置"
+}
+
+// pluginSettingsBody 渲染通用插件（file-diff、ai-chat 等）的触发词与快捷键设置。
+func (a *app) pluginSettingsBody(c *ui.Context, id string) {
+	p := a.plugins[id]
+	if p == nil {
+		ui.Text(c, "插件已卸载，设置不再可用。").FontSize(12).TextColor(colTextMuted)
+		return
+	}
+	settingsRow(c, "触发词", func() {
+		in := ui.TextInput(c.Key("plugin-keyword-"+id), &a.pluginKeywordDraft).
+			Placeholder(p.manifest.Keyword).Label(p.manifest.Name + "触发词").Height(34).Width(170)
+		if in.Changed() {
+			a.setPluginKeyword(id, a.pluginKeywordDraft)
+		}
+	})
+	a.hotkeyRecorder(c, "plugin-"+id)
+	ui.Text(c, "触发词用于启动器唤起；快捷键为全局快捷键，留空表示不注册。").Margin(12, 0, 0, 0).FontSize(12).TextColor(colTextMuted)
 }
 
 func (a *app) homeCommandsSection(c *ui.Context) {
@@ -1539,10 +1624,8 @@ func builtinCommandRow(c *ui.Context, commands []string, desc string) {
 
 // 功能卡片和设置弹框共用彩色图标，启动器的项目搜索也复用品牌图标。
 var launcherToolIcons = map[string]ui.ImageSource{
-	"chat":           ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#54d9eb"/><stop offset="1" stop-color="#1268cf"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="7" fill="url(#bg)"/><path fill="#fff" d="M15 7Q16 16 24 17Q16 18 15 26Q14 18 6 17Q14 16 15 7M23 5Q23 9 27 10Q23 10 23 14Q22 10 19 10Q22 9 23 5"/></svg>`)),
 	"translate":      ui.MustParseSVG(translateSVG),
 	"screenshot":     ui.MustParseSVG(screenshotSVG),
-	"diff":           ui.MustParseSVG(diffSVG),
 	"image-compress": ui.MustParseSVG(imageCompressSVG),
 	"websearch":      ui.MustParseSVG(webSearchSVG),
 	"apps":           ui.MustParseSVG(appsSVG),
@@ -1563,14 +1646,6 @@ func (a *app) launcherSourceBadge(id string) (text, tone string) {
 		}
 		if len(translationProviders(a.resolvedProviders())) == 0 {
 			return "未配置服务", "warn"
-		}
-		return "", ""
-	case "screenshot":
-		if !a.settings.ScreenshotEnabled {
-			return "", ""
-		}
-		if !screenRecordingGranted() {
-			return "缺少屏幕录制权限", "warn"
 		}
 		return "", ""
 	case "websearch":
@@ -1850,7 +1925,7 @@ func (a *app) webSearchSettings(c *ui.Context) {
 			for _, eng := range a.settings.LauncherWebSearchEngines {
 				added[eng.ID] = true
 			}
-			for _, preset := range webSearchPresets {
+			for _, preset := range a.webSearchPresets() {
 				if added[preset.ID] {
 					continue
 				}

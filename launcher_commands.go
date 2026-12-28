@@ -12,8 +12,6 @@ import (
 type builtinCommandID string
 
 const (
-	cmdChat     builtinCommandID = "chat"
-	cmdDiff     builtinCommandID = "diff"
 	cmdReindex  builtinCommandID = "reindex"
 	cmdUpdate   builtinCommandID = "update"
 	cmdAI       builtinCommandID = "ai"
@@ -35,20 +33,13 @@ type builtinCommand struct {
 	Run func(s *launcherSession, arg string) error
 
 	// KeepOpen 执行后保留浮窗（如重建索引，跑完还要继续搜）。
-	KeepOpen bool
+	KeepOpen    bool
+	AcceptsText bool
 }
 
 // builtinCommandTable 返回全部内置命令。顺序决定同名命中时的优先级。
 func builtinCommandTable() []builtinCommand {
 	return []builtinCommand{
-		{ID: cmdChat, Names: []string{"chat", "AI快问"}, Title: "AI 快问", Desc: "打开内嵌的 DeepSeek 对话页面", Icon: "provider", Tool: "chat", Run: func(s *launcherSession, arg string) error {
-			s.app.showChatWeb()
-			return nil
-		}},
-		{ID: cmdDiff, Names: []string{"diff", "文件对比"}, Title: "文件对比", Desc: "对比两个文件或两段文本", Icon: "file", Tool: "diff", Run: func(s *launcherSession, arg string) error {
-			s.app.showDiff(s.summonedFromFileManager, s.fileManagerWindow)
-			return nil
-		}},
 		{
 			ID: cmdReindex, Names: []string{"reindex", "重建索引"},
 			Title: "重建索引", Desc: "重新枚举已安装应用并重建文件索引", Icon: "refresh",
@@ -100,15 +91,18 @@ func builtinCommandTable() []builtinCommand {
 	}
 }
 
-// enabled 是纯函数，渲染与执行共用；功能关闭时旧结果也不能再被回车执行。
+// enabled 是纯函数，渲染与执行共用；插件命令停用后不再匹配和执行。
 func (c builtinCommand) enabled(a *app) bool {
+	if id, ok := strings.CutPrefix(string(c.ID), "plugin-"); ok {
+		return a.pluginEnabled(id)
+	}
 	return true
 }
 
 // lookupBuiltinCommand 按 id 取命令，找不到时第二个返回值为 false。
-func lookupBuiltinCommand(id builtinCommandID) (builtinCommand, bool) {
-	for _, cmd := range builtinCommandTable() {
-		if cmd.ID == id {
+func (a *app) lookupBuiltinCommand(id builtinCommandID) (builtinCommand, bool) {
+	for _, cmd := range append(builtinCommandTable(), a.pluginCommands...) {
+		if cmd.ID == id && cmd.enabled(a) {
 			return cmd, true
 		}
 	}
@@ -119,7 +113,7 @@ func lookupBuiltinCommand(id builtinCommandID) (builtinCommand, bool) {
 // 触发词只认前缀（至少两个字符），与 VS Code / Fork / 网页搜索的触发词规则一致：
 // 输入 co、fo 会给出提示行，输入 ti 就应该是图片压缩，而不是被 settings 里的
 // "tin" 子串抢走。
-func matchBuiltinCommand(query string) (builtinCommand, string, bool) {
+func (a *app) matchBuiltinCommand(query string) (builtinCommand, string, bool) {
 	q := strings.TrimSpace(query)
 	head, arg := q, ""
 	if i := strings.IndexFunc(q, unicode.IsSpace); i >= 0 {
@@ -134,7 +128,10 @@ func matchBuiltinCommand(query string) (builtinCommand, string, bool) {
 
 	var best builtinCommand
 	bestExact, bestLen := false, 0
-	for _, cmd := range builtinCommandTable() {
+	for _, cmd := range append(builtinCommandTable(), a.pluginCommands...) {
+		if !cmd.enabled(a) {
+			continue
+		}
 		for _, word := range cmd.matchWords() {
 			lower := strings.ToLower(word)
 			if !strings.HasPrefix(lower, lowerHead) {
@@ -142,7 +139,7 @@ func matchBuiltinCommand(query string) (builtinCommand, string, bool) {
 			}
 			exact := lower == lowerHead
 			// 只有完整触发词才允许把后面的内容当成参数。
-			if cmd.ID == cmdChat && !exact && arg != "" {
+			if cmd.AcceptsText && !exact && arg != "" {
 				continue
 			}
 			// 搜 Excel、QuickTime 时按回车不能因为 ex、qu 而退出工具箱。
@@ -173,12 +170,12 @@ func (c builtinCommand) matchWords() []string {
 
 // isBuiltinCommand 判断一段输入是否与内置命令重名。网页搜索和项目触发词
 // 用严格相等来校验，避免把 "截图一下" 这样的输入也判成冲突。
-func isBuiltinCommand(command string) bool {
+func (a *app) isBuiltinCommand(command string) bool {
 	command = strings.TrimSpace(command)
 	if command == "" {
 		return false
 	}
-	for _, cmd := range builtinCommandTable() {
+	for _, cmd := range append(builtinCommandTable(), a.pluginCommands...) {
 		for _, name := range cmd.Names {
 			if strings.EqualFold(name, command) {
 				return true

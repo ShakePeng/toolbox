@@ -10,7 +10,7 @@ import (
 )
 
 func newTestLauncherSession() (*launcherSession, *string, *string) {
-	a := newTestApp()
+	a := newSourceTestApp()
 	a.settings.LauncherSearchApps = true
 	a.settings.LauncherSearchFiles = true
 
@@ -73,7 +73,7 @@ func TestBuiltinCommandConflict(t *testing.T) {
 		{"重建索引列表", false},
 		{"", false},
 	} {
-		if got := isBuiltinCommand(tc.cmd); got != tc.want {
+		if got := newApp().isBuiltinCommand(tc.cmd); got != tc.want {
 			t.Errorf("isBuiltinCommand(%q) = %v, want %v", tc.cmd, got, tc.want)
 		}
 	}
@@ -120,6 +120,7 @@ func TestLauncherReindexCommand(t *testing.T) {
 func TestLauncherEmptyQueryHints(t *testing.T) {
 	s, _, _ := newTestLauncherSession()
 	s.app.settings.ImageCompress.Enabled = true
+	registerDiff(t, s.app)
 	s.app.settings.ImageCompress.Command = "zipimg"
 	s.app.settings.TranslationEnabled = true
 	s.app.settings.Hotkeys.Translate = "Alt+D"
@@ -369,7 +370,8 @@ func TestLauncherDisabledSourcesHint(t *testing.T) {
 }
 
 func TestLauncherSettingsPageHasNoSaveButton(t *testing.T) {
-	a := newTestApp()
+	a := newSourceTestApp()
+	a.settings.Hotkeys.Launcher = "Alt+Space"
 	tt := ui.NewTester(a.view, 980, 900)
 
 	// 启动项卡片和唤起快捷键都收进功能中心，不再有独立启动器页。
@@ -534,7 +536,7 @@ func TestLauncherNoMatchDoesNotOpenSettings(t *testing.T) {
 
 // 启动项开关打开但检测失败时，折叠状态也要能看到「未生效」。
 func TestLauncherSourceBadge(t *testing.T) {
-	a := newTestApp()
+	a := newSourceTestApp()
 	a.settings.LauncherForkEnabled = true
 	a.section = "launcher"
 	a.fork = forkState{checked: true, err: "未检测到 Fork，请确认已安装 Fork 应用"}
@@ -562,7 +564,7 @@ func TestLauncherSourceBadge(t *testing.T) {
 }
 
 func TestLauncherVSCodeSettingsVisible(t *testing.T) {
-	a := newTestApp()
+	a := newSourceTestApp()
 	a.settings.LauncherVSCodeEnabled = true
 	a.settings.LauncherVSCodeCommand = "code"
 	a.settings.LauncherVSCodeFolders = []string{"/projects"}

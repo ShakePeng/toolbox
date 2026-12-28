@@ -29,6 +29,7 @@ fail() {
 	exit 1
 }
 
+[ "$(jq -r .identifier mygo.json)" != "com.example.toolbox.v3" ] || fail "V3 开发包不可发布到正式通道"
 version="$(jq -r .version mygo.json)"
 [ -n "$version" ] && [ "$version" != "null" ] || fail "mygo.json 里没有 version"
 tag="v$version"

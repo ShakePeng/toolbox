@@ -36,7 +36,7 @@ func (a *app) forkCommand() string {
 	// 配置被手工改成内置命令时退回默认值，否则「命令 + 空格」永远进不了
 	// 项目模式。
 	cmd := strings.TrimSpace(a.settings.LauncherForkCommand)
-	if cmd == "" || isBuiltinCommand(cmd) {
+	if cmd == "" || a.isBuiltinCommand(cmd) {
 		return "fork"
 	}
 	return cmd
@@ -196,8 +196,8 @@ type forkState struct {
 
 // detectForkCommand 在后台检测 Fork，结果通过 win.Update 回主线程。
 func (a *app) detectForkCommand() {
-	if a == nil || !a.settings.LauncherForkEnabled {
-		a.fork = forkState{}
+	if a == nil || a.configPlugin("fork") == nil || !a.settings.LauncherForkEnabled {
+		a.fork = forkState{gen: a.fork.gen + 1}
 		a.refreshMain()
 		if a != nil && a.launcher != nil {
 			a.launcher.vscodeChanged()
@@ -246,7 +246,7 @@ func (a *app) detectForkCommand() {
 
 // ensureForkProbe 只在已启用且尚未得到结果时触发检测。
 func (a *app) ensureForkProbe() {
-	if a == nil || !a.settings.LauncherForkEnabled {
+	if a == nil || a.configPlugin("fork") == nil || !a.settings.LauncherForkEnabled {
 		return
 	}
 	if a.fork.effective != "" || a.fork.appPath != "" || a.fork.checking || a.fork.checked {
@@ -256,7 +256,7 @@ func (a *app) ensureForkProbe() {
 }
 
 func (a *app) forkStatusText() string {
-	if !a.settings.LauncherForkEnabled {
+	if a.configPlugin("fork") == nil || !a.settings.LauncherForkEnabled {
 		return "未开启"
 	}
 	if a.fork.checking {

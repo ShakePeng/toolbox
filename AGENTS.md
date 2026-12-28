@@ -9,10 +9,10 @@ Toolbox 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生
 - **启动器**：按快捷键唤起搜索浮窗，按名称筛选已安装应用和常用目录中的文件，上下键切换、回车打开。
 - **内置命令**（`launcher_commands.go` 一张表驱动）：图片压缩（`tiny`）、重建索引、AI供应商、设置、检查更新、退出。
 - **图片压缩**（`image_compress*.go`）：`tiny` 唤起独立可拖动窗口，批量本地压缩 PNG / JPEG / WebP，或走 TinyPNG 云；支持另存、确认后覆盖和 ZIP 打包。
-- **截图标注**：冻结整屏 → 框选 → 矩形/椭圆/直线/箭头/画笔/文字/马赛克标注 → 复制、保存 PNG 或贴图。只走独立快捷键 + 托盘入口，不是启动器命令。
+- **截图标注**（`plugins/screenshot` 插件提供，宿主只转发调用、不保留内置实现）：冻结整屏 → 框选 → 矩形/椭圆/直线/箭头/画笔/文字/马赛克标注 → 复制、保存 PNG 或贴图。只走独立快捷键 + 托盘入口，不是启动器命令。截图覆盖层、悬停选窗、标注和贴图窗口都在插件仓库的 `plugins/screenshot`。
 - **划词翻译**：在任意应用选中文本，按快捷键读取选区，并发请求百度、Google 和「AI 翻译」（从 AI供应商 里选择模型），在浮窗里并排对照。只走快捷键 + 托盘入口；功能中心另有「翻译剪贴板」按钮走 `translateText`，不读选区。
 
-整个仓库是单个 `main` 包，没有 `internal/` 或子模块。界面文案、代码注释、提交信息统一用中文。
+V3 宿主业务保留在根目录 `main` 包，`internal/plugin` 管理进程和开发目录监听，`sdk/` 为独立 Go Module（`github.com/ShakePeng/toolbox-plugins/sdk`，本地用 replace 指向 `./sdk`），测试需单独执行。界面文案、代码注释、提交信息统一用中文。
 
 ## 技术栈与依赖
 
@@ -22,7 +22,7 @@ Toolbox 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生
 | UI | `github.com/egoist/mygo/ui`，即时构建式原生 UI |
 | 系统调用 | `github.com/ebitengine/purego`（macOS CoreGraphics / Accessibility / AppKit、Windows GDI） |
 | 更新 | `mygo/plugins/updater` + `updater/native`，从 GitHub Release 下载并校验签名 |
-| 权限 | `mygo/plugins/permissionflow`（辅助功能、屏幕录制） |
+| 权限 | `mygo/plugins/permissionflow`（宿主只检查辅助功能；屏幕录制权限由截图插件自行申请） |
 | 网络 | `mygo/netproxy`（按服务开启系统代理） |
 
 仓库内的 MyGo 维护指南 `.agents/skills/mygo-maintenance/SKILL.md` 是改 UI 前必读的规则来源；升级 MyGo 前先用 `go list -m -f '{{.Dir}}' github.com/egoist/mygo` 找到源码核对 API。
@@ -36,7 +36,7 @@ bash scripts/dev.sh                    # macOS：用固定签名身份跑 dev（
 
 # 测试
 go test ./...                          # 全部测试
-go test -run TestPinBounds -v .        # 单个测试（根目录就是唯一包）
+go test -run TestFormatHotkey -v .     # 单个测试（根目录就是唯一包）
 go test -race ./...                    # 改共享状态时
 CGO_ENABLED=0 go test ./...            # 与 CI 的 test job 一致
 RENDER=1 go test -run TestRenderSnapshots -v   # 渲染页面快照到 /tmp/toolbox_render
@@ -52,13 +52,15 @@ scripts/release.sh                     # 发版前检查（dry-run）
 scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actions
 ```
 
-没有独立 lint 配置；`gofmt` + `go vet` 就是格式/静态检查基线。Windows 专属代码（`capture_windows.go`、`selection_windows.go`）带构建标签，本地只能在 Windows 上跑测试。
+没有独立 lint 配置；`gofmt` + `go vet` 就是格式/静态检查基线。Windows 专属代码（`selection_windows.go`）带构建标签，本地只能在 Windows 上跑测试。
 
 ## 架构
 
 ### 单包结构与启动流程
 
 入口 `main.go`：
+
+V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包标识为 `com.example.toolbox.v3`，热更新包再加 `.dev`。配置和日志按应用名隔离。编译期 `v3Development` 只决定开发构建身份：应用名、不装配更新器、不迁移 2.x 配置。运行期 `devMode = v3Development || devRequested(os.Args[1:], os.Getenv)`（见 `modules.go`）决定是否开启 `dev-plugins` 监听、本地插件页和空默认快捷键；`devRequested` 只认 `--dev`（`--` 之前）或 `TOOLBOX_DEV=1`，不得写入配置或提供界面开关，避免普通用户误开本地二进制加载。开发版不装配更新器，不允许发到正式通道。阶段 7 切回正式身份时须同步恢复更新、默认快捷键和发布检查。
 
 1. `newApp()` 创建全局状态，取得单实例锁；第二实例由 `OnSecondInstance` 唤起已有窗口。
 2. `SetLanguages("zh-Hans")`：项目没有 i18n 语言目录，不显式声明时 MyGo 自带的托盘/更新文案会回落英文。
@@ -72,18 +74,14 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 ### 窗口模型
 
-应用里有六种窗口，都是 MyGo 原生窗口：
+宿主里只剩两种窗口，都是 MyGo 原生窗口；截图覆盖层与贴图窗口在 `plugins/screenshot`，翻译浮窗在 `plugins/translate`，图片压缩窗口在 `plugins/image-compress`：
 
 | 窗口 | 特征 | 生命周期 |
 | --- | --- | --- |
 | 主窗口 | 普通窗口，关闭即隐藏 | 全局唯一，常驻 |
-| 截图覆盖层 | 无边框、全屏、置顶、跨工作区、不可移动/缩放 | 每次截图一个，结束 `Destroy` |
-| 贴图窗口 | 无边框、置顶、跨工作区、可拖动 | 每张贴图一个，关闭后从 `a.pins` 移除 |
-| 翻译浮窗 | 无边框、透明、置顶、失焦自动隐藏 | 全局复用一个 `translationSession` |
 | 启动器浮窗 | 无边框、透明、置顶、失焦自动隐藏、屏幕上部居中 | 全局复用一个 `launcherSession`，关闭插件时 `dispose` |
-| 图片压缩窗口 | 普通原生窗口、可拖动、关闭只隐藏 | 全局复用一个 `imageCompressSession`，退出时取消任务 |
 
-`app` 持有 `capture`、`pins`、`trans`、`launcher`、`compressor` 五个引用；退出/关闭路径要保证引用被清理，否则下次无法重新打开。独立窗口不会自动继承主窗口主题，必须显式包 `ui.Themed`。主窗口、启动器、翻译和图片压缩在构建时用 `defer a.usePalette()()` 限定色板作用域，再应用 `a.windowTheme()`。
+`app` 只持有 `launcher` 引用；关闭插件或退出路径要保证引用被清理，否则下次无法重新打开。独立窗口不会自动继承主窗口主题，必须显式包 `ui.Themed`。主窗口和启动器在构建时用 `defer a.usePalette()()` 限定色板作用域，再应用 `a.windowTheme()`。
 
 ### UI 构建规则（最关键）
 
@@ -95,11 +93,11 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - 控件几何在输入回调里通过 `handle.Bounds(c)` 读，不要捕获元素再查询。
 - `ui.Cmd` 在 macOS 是 Command，在 Windows/Linux 等于 Ctrl；`hotkey.go` 里专门避免非 macOS 输出 `Cmd`，否则会被解析成 Win 键导致注册失败。
 
-主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 只取 `overview | ai | settings`，`visibleSections` 恒返回三项（功能中心、AI供应商、设置）；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
+主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 只取 `overview | store | commands | ai | settings`，`visibleSections` 返回五项（功能中心、插件商店、内置命令、AI供应商、设置）；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
 
 功能中心（`overviewSection`）依次展示标题、启动器快捷键与打开按钮（`launcherHero`）、首次引导（`welcomeCard`）、九张功能卡片（`homeFeaturesGroup`）和可折叠的内置命令（`homeCommandsSection`）。
 
-`homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、文件搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、翻译服务列表和「翻译剪贴板」；截图是快捷键、权限条和「立即截图」；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索、文件搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus` / `launcherFileStatus`）常显在描述下面一行小字。
+`homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、文件搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、翻译服务列表和「翻译剪贴板」；截图是快捷键和「立即截图」按钮，屏幕录制权限由截图插件自己检查和申请，宿主不再显示这一项权限条；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索、文件搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus` / `launcherFileStatus`）常显在描述下面一行小字。
 
 功能中心没有 AI 供应商和应用与更新卡片（入口分别是侧栏和设置页）。配置弹窗只剩启动器快捷键一种，由 `app.configModal`（空 | `launcher-hotkey`）驱动，`openConfigModal` 统一入口；功能设置弹框由 `app.featureModal`（空 | 功能 id）驱动，`openFeatureModal(id)` 是统一入口（翻译浮窗的「打开设置」走这里）。弹框都挂在根视图、内容区之外，并且**渲染顺序即层级**：`featureModalView` 必须排在 `providerModal` 前面，否则从翻译设置里打开的供应商编辑弹框会被压在下层点不到。
 
@@ -115,22 +113,13 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - **翻译凭据和 AI 供应商的 API Key 目前明文存在 config.json**（原版用系统钥匙串），代码注释已标为后续迁移项。新增字段时不要假设已有加密。
 - `AISuppliers` 是独立于翻译插件的供应商列表（OpenAI 兼容：名称、Base URL、API Key、模型列表、启用状态），配置结构在 `model.go`，页面与弹窗在 `ai_suppliers.go`。添加/编辑共用 `aiSupplierModal`；模型通过 `GET {BaseURL}/models` 获取后多选（`fetchAISupplierModels` 是包级变量，测试可替换），也支持手动添加；请求使用 `newHTTPClient(false)` + Bearer API Key，超时 15s。划词翻译的「AI 翻译」通过 `Provider.SupplierID + Model` 引用这里的供应商和模型，发送请求前由 `resolveProvider` 填入 Base URL 与 API Key；供应商被删除或停用后该服务自动变为未配置。
 
-### 截图流水线
+### 截图（插件）
 
-1. `startCapture`（`capture.go`）用光标位置找当前显示器；抓取区域是 `disp.Bounds`（整屏），不是 `WorkArea`（后者会裁掉菜单栏/程序坞）。
-2. macOS 先通过 `CGPreflightScreenCaptureAccess` 检查权限（`perm_screen_darwin.go`），没权限就申请并提示；避免无权限时 `screencapture` 静默只抓壁纸。
-3. 先收起翻译浮窗，再 `captureRegion`：macOS 调 `/usr/sbin/screencapture -x -t png -R`；Windows 用 GDI `BitBlt` + `GetDIBits`（进程是 Per-Monitor V2 DPI 感知，拿到的是物理像素）；其他平台直接返回错误。**主窗口不隐藏也不恢复**：隐藏再 `Show` 会让它闪一下，最小化的窗口还会被还原到屏幕上；代价是主窗口会留在冻结画面里。
-4. 创建全屏覆盖层：`show` 后用 `mygo.RunOnMain` 调 `coverSystemUI`（macOS 去掉 titled 样式、层级提到 1000）、重新 `SetBounds` 整屏、`focusWindowContent` 让键盘事件可用。`safeBottom` 取自 `WorkArea`，保证工具栏不会落到程序坞下面点不到。
-5. 覆盖层渲染冻结画面（`bitmap`）+ 整体压暗 + 选区内还原；标注统一裁剪到选区，绘制工具在选区外无效。`marks.go` 只放纯几何/绘制逻辑（命中检测、矩形归一化、马赛克采样），便于单测。
-   悬停选窗：在抓屏之前枚举一次应用窗口（`capture_hover_*.go`，返回屏幕 DIP 的 z 序列表），`capture_hover.go` 负责裁剪到当前屏幕并换算成覆盖层局部坐标。覆盖层打开时整屏压暗、不预选窗口，指针首次移动后才还原光标下窗口的画面并描 1px 白边；按下后几乎没动才把窗口矩形变成选区，移动超过 3 点则退化成普通框选（`dsPickWin`）。悬停只在 `!hasSel` 时绘制，因此不会进入 `CapturePage` 的输出图。
-6. 输入：`Esc`/右键退出；`Enter`/`Cmd+C` 复制；`Cmd+S` 保存；`Delete`/`Backspace` 删除选中标注；`Cmd+Z` / `Shift+Z` 撤销重做；双击选区内复制、选区外双击全屏；点击别处会让正在编辑的文字落笔。
-7. 输出分两拍：`requestComplete` 先 `flushText` 收起文字框并置 `pending`，此后工具栏、文字框和选区装饰（白边、手柄、尺寸标签）都不绘制；`paint` 在帧末确认这一帧的树确实没有装饰（`chromeBuilt == false`）后置 `outputReady`，下一帧开头才 `win.CapturePage()`。`CapturePage` 取的是上一次 present 的帧，键盘/工具栏按钮（同帧会重跑 pass）和双击（输入回调在 view 之后）都必须等干净帧真正画完再取，否则会拿到带工具栏的旧画面。保存取消或取图失败时 `pending` 已清空，装饰在同一帧恢复。
-8. `complete()` 把覆盖层像素按 `物理像素 / 逻辑尺寸` 换算后裁剪（四周内缩 1 点去边框），再复制到剪贴板 / 弹保存面板（`Parent` 绑定当前覆盖层，避免多显示器弹到另一块屏）/ 创建贴图。保存或贴图失败时保留覆盖层可重试。
-9. 覆盖层是全屏置顶窗口，绘制/输入/初始化都用 `recoverAndClose` 兜底 panic：异常时关闭蒙层并写日志，绝不把用户锁在窗口里。
+截图覆盖层、屏幕捕获、悬停选窗、标注、贴图窗口和屏幕录制权限检查全部在插件仓库的 `plugins/screenshot`（文件名沿用 `capture*.go`、`capture_hover_*.go`、`marks.go`、`pin.go`、`perm_screen_*.go`），宿主不保留内置实现。宿主只负责入口与转发（`native_tools.go`）：
 
-### 贴图（`pin.go`）
-
-`pinBounds` 把覆盖层选区换算成屏幕坐标（同样内缩 1 点）。贴图窗口 `ShowInactive`，不抢当前应用焦点；`OnReadyToShow` 里先定位再显示，避免闪白。窗口整体 `DragWindow` 可拖动，悬停显示关闭按钮，右键或 `Esc` 关闭，跨工作区可见。
+- 功能中心卡片、托盘项 `tray-capture` 和截图快捷键只在 `a.plugins["screenshot"] != nil` 时显示或注册；卸载后隐藏卡片与托盘项、注销快捷键。
+- `startCapture` 先收起翻译浮窗，再走 `captureWithPlugin`：通过插件管道发送 `open`（Args 为空）。插件未安装时提示从插件商店安装，启动或调用失败时只提示错误，不回落任何内置路径。
+- 插件内如何实现冻结画面、选区和贴图，见插件仓库内同名文件与文档；宿主只需要保证插件窗口、任务空闲时才能更新或卸载（`store.go` 的 `changePlugin`）。
 
 ### 划词翻译
 
@@ -168,15 +157,52 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - 文件索引（`launcher_index.go`）只扫桌面、下载、文档（深度 4）和主目录浅层（深度 1），跳过隐藏项、系统/缓存/构建目录、`.app` 等包目录和临时文件；符号链接不跟随。总计上限 5000 条、单根 2500 条。
 - 真实应用图标通过 `Shell.FileIcon` 加载；它内部会切主线程，所以只能在事件路径（`prefetchIcons`）按当前结果最多 8 个、并发 3 加载。`view()` 只查缓存，绝不能在渲染路径调用 `FileIcon`。
 - 搜索评分在 `launcher_search.go`：多词 AND，前缀 > 词首 > 子串；空查询只列应用。搜索源只在功能中心的启动项卡片切换，切换后立即 `persist()`，并通过 `sourcesChanged()` 同步已打开的浮窗。
-- **网页搜索**（`websearch.go`）：功能中心启动项卡片的子开关，默认关闭。可添加多个搜索引擎，每个配置名称、触发词和含 `%s` 占位符的地址模板；卡片提供百度、Google、Bing 预设和自定义入口。
+- **网页搜索**（`websearch.go`）：安装后在商店或功能中心启用，默认关闭。可添加多个搜索引擎，每个配置名称、触发词和含 `%s` 占位符的地址模板；卡片提供百度、Google、Bing 预设和自定义入口。
   - 输入「触发词 + 空格 + 关键词」后结果行是「用某引擎搜索 xxx」，回车用系统默认浏览器打开（macOS `open`、Windows `rundll32`、其他 `xdg-open`）。关键词用 `url.QueryEscape` 编码后填进模板。
   - 触发词必须全局唯一：不能与内置命令、VS Code / Trae / Fork 触发词或另一个搜索引擎重名，冲突时回退并 toast。
   - 只有触发词非空且地址包含 `%s` 的引擎才参与匹配，避免打开没有关键词的地址。
-- **VS Code / Trae 快速打开**（`vscode.go`、`trae.go` / `launcher_projects.go`）：功能中心启动项卡片的子开关，默认关闭。配置项是触发词（默认 `code` / `trae`）和多个项目文件夹（原生目录多选）。Trae 与 VSCode 同构，探测和启动逻辑各自独立但结构保持一致。
+- **VS Code / Trae 快速打开**（`vscode.go`、`trae.go` / `launcher_projects.go`）：安装后在商店或功能中心启用，默认关闭。配置项是触发词（默认 `code` / `trae`）和多个项目文件夹（原生目录多选）。Trae 与 VSCode 同构，探测和启动逻辑各自独立但结构保持一致。
   - 输入「命令 + 空格」进入项目模式；命令部分可以只输入触发词前缀（至少 2 个字符），命中后提示行回车会补全成完整触发词。`projectQuery` 不能先 `TrimSpace`，否则触发空格会被吃掉。只扫描每个配置文件夹的下一级子目录，不递归，跳过隐藏项和符号链接，最多 2000 条。
   - 命令探测在后台串行执行（`vscodeProbeMu` / `traeProbeMu`）：先 `exec.LookPath`，找不到再查平台常见安装位置；找到但不在 PATH 时，在 `~/.toolbox/bin`（Windows）或 `~/.local/bin`（Unix）创建仅供启动器使用的 shim/symlink。**不修改系统 PATH**，也不会自动安装编辑器本体。Trae 的 macOS 路径是 `Trae.app/Contents/Resources/app/bin/trae`。
   - Windows 启动 `.cmd/.bat` 必须经 `cmd.exe /c`，并用 `SysProcAttr{HideWindow:true}` 隐藏控制台（`vscode_run_windows.go`，Trae 复用）。
   - 项目扫描用 `projectGen` 丢弃旧结果；设置变化通过 `vscodeSettingsChanged()` 清空缓存并重扫。探测失败后不要每个按键都重试，`vscode.checked` / `trae.checked` 负责防重。
+
+### 阶段 8 插件权限边界
+
+- 权限只在清单声明：`sdk/manifest.go` 的六项，配置型插件不能声明。宿主不校验签名，新增权限不需要宿主改代码，但不得放宽或接受未知权限。
+- 宿主没有系统级沙箱，插件是独立进程但以当前用户身份运行。宿主不做插件签名校验（个人自用，只从官方索引和官方 Release 地址下载），权限的约束力只来自安装前展示和打包检查，文档和界面里不得把它描述成系统级隔离。
+- `internal/plugin/process.go` 的 `allowEnv` 是插件进程唯一的环境来源，不要为了调试把宿主环境整体透传；插件不能依赖宿主进程的代理或令牌变量。
+- 第三方插件保持关闭。`internal/store` 的 `Verify` 只校验清单、版本、宿主版本、平台和包完整性，不是来源证明，不要把它当成安全校验。
+- 正式 `store/index.json` 只由插件仓库 `package.yml` 的 `publish` 任务经 `scripts/release_index.py` 合并写入，不要手工覆盖已发布版本。
+- SDK 文档在 `sdk/README.md`，打包检查在插件仓库 `scripts/check_permissions.py`。调整权限常量时同步修改两处和插件仓库阶段 8 的表格。
+
+### 阶段 7 升级边界
+
+- 2.x 与早期 V3 Dev 都曾使用 v17。生产路径由 `loadVersionedConfig` 在版本改写前识别旧配置。首次升级先写独立备份，再写 v18 和 `pendingPlugins`。不得从开发版自动改写旧版用户目录，不得把配置或备份写入日志。
+- `upgrade.go` 仅恢复九项旧工具。插件安装与功能开关分离，已安装项由 `recordRestored` 消除，清空后不能在启动时重新生成。商店操作与恢复互斥，网络和安装在后台运行，主线程只合并结果并保存最新配置。
+- 迁移验收使用临时目录。运行 `TOOLBOX_STORE_LIVE=1 go test -race -run TestUpgradePreview .` 需要开发商店候选包。正式版切换、发布和维护分支需另行安排。
+
+### 阶段 6 插件边界
+
+V3 以本节为准。宿主在 `native_tools.go` 转发调用。三个保留 ID 只走已有功能入口，不重复注册通用命令。卸载图片压缩、翻译或截图时都会注销对应入口，宿主不保留任何内置回退。旧压缩算法、翻译窗口和相关测试副本已用 `//go:build ignore` 排除，后续只维护插件仓库的实现。
+
+- 压缩引擎、队列、保存和额度在 `plugins/image-compress`，宿主保留触发词与开关。插件配置文件 `compression.json` 包含明文 TinyPNG Key，禁止写日志或提交。
+- 宿主通过匿名管道传递启用且配置完整的翻译服务，禁止把选区、凭据写进命令行、重载参数或日志。翻译窗口关闭后停止状态查询。
+- `plugins/screenshot` 同时管理蒙层、贴图、屏幕捕获和屏幕录制权限申请，宿主不再包含这些实现。状态检查必须覆盖活动任务与所有贴图。
+
+### 阶段 5 插件边界
+
+- AI 快问的窗口、第三方网页导航与生命周期在插件仓库 `plugins/ai-chat` 中维护。接受文本参数的原生命令用 `acceptsText` 声明，要求完整触发词，提示补尾随空格。维持原行为，不自动向网页提交文字。
+- 配置插件使用 `type: search` 或 `type: project`，只分发 manifest.json，不执行清单内容。只有已安装且已启用的源才参与匹配和探测。配置继续使用现有 Settings，卸载不能清除用户的目录、搜索引擎、开关和自定义触发词。
+- 变更来源后刷新启动器、失效项目扫描和异步命令探测。Fork 限 Git 仓库，VS Code 与 Trae 允许普通项目。宿主的三个系统适配器仍负责各平台 CLI 路径、快捷命令及启动逻辑。
+
+### V3 本地插件
+
+- 仅开发模式（开发版，或 `--dev`/`TOOLBOX_DEV=1` 启动的正式版）监听用户数据目录下的 `dev-plugins`。只放自己信任的本地构建，当前没有原生进程沙箱。临时清单 `<id>.dev.json` 优先于 `<id>.json`。`<id>.disabled` 仅停用本地安装版。
+- `plugins.go` 在主线程更新命令表。功能中心、触发词、名称别名、图标及启动器提示统一来自插件清单。文件对比只在插件仓库维护，禁止在宿主保留专用入口。选区数量由 selectionCount 声明。
+- 进程通过管道握手并串行交换 JSON，标准错误用于日志。插件仓库的本地开发流程见其 README。修改协议后分别验证宿主、SDK 和插件。
+
+插件商店与本地插件各由 `store.go` 的 `storeView` 管理：`app.storePage` 是线上商店（数据目录 `store/`，`Manager.Local=false`，开发版也允许联网下载），`app.localStorePage` 是开发模式侧栏的「本地插件」（section id `local-store`，数据目录 `local-store/`，`Manager.Local=true` 只读本机插件包，刷新只重读磁盘 `index.json`）。两者索引、安装目录和已安装状态互不共享；`storeItems(view)` 只返回该视图的 catalog 与 installed，不混入其他来源。`cmd/store-preview` 只把本机候选包及其索引复制进本地 `local-store/`（`-app` 可指定宿主目录，默认优先开发版）。开发模式「设置 → 应用行为」卡片有「本地调试」开关（`Settings.LocalDebug`，`app.setLocalDebug`，仅 `devMode` 显示）：开启后 `visibleSections()` 只给「本地插件」入口、启动 `dev-plugins` 监听（`startDevWatch`）并加载 `local-store/` 安装；关闭后只给「插件商店」入口，`stopDevWatch()` 停止监听并清空 `devManifests`，清空 `localStorePage.installed` 并 `syncPlugins()`，本地安装与热重载插件都不参与合并。`syncPlugins()` 只在 `devMode && Settings.LocalDebug` 时读取 `devManifests` 与 `localStorePage`。开发模式本地页顶部只读展示 `dev-plugins` 热重载中的插件（`app.devManifests`），不提供安装/卸载按钮。`syncPlugins()` 合并优先级为 `dev-plugins` > `local-store` 已安装 > `store` 已安装，同 ID 只注册一份，卸载本地后自动回落线上；`dev-plugins` 进程为 `TOOLBOX_PLUGIN_MODE=dev`，`local-store` 与 `store` 安装为 store 模式。全局操作锁 `app.storeBusy`（插件 ID 或 `upgradeBusy`）同时作用于两个页面、`openPlugin` 和 `native_tools.go`，锁定时禁用安装/卸载/刷新/重试按钮；`resumeUpgrade` 与 `PendingPlugins` 只操作线上 manager。安装前由 `internal/store` 校验清单、平台、兼容性和完整性（不做签名校验）；商店版按 `installed/<id>/<version>` 隔离，`active.json` 原子切换；网络索引从官方 GitHub 仓库拉取，不做签名校验。商店卡片只负责安装、更新、卸载，不显示启用开关，筛选为全部/已安装。插件启用在功能中心每一行用 `featureSwitch` 控制：`translate`、`screenshot`、`image-compress`、`vscode`、`trae`、`fork`、`web-search` 走各自 Settings 字段（`pluginSwitch`），其余插件读写 `Settings.PluginEnabled`（`pluginEnabled`/`setPluginEnabled`，缺省启用、停用时记录 false）；停用的插件命令在 `builtinCommand.enabled`、`matchBuiltinCommand`、`lookupBuiltinCommand` 和启动器提示里被跳过。插件自带的触发词和快捷键可在功能中心齿轮弹框里修改：通用插件行（`plugin-<id>`）的弹框由 `pluginSettingsBody` 渲染触发词（`Settings.PluginKeywords`）与快捷键，`translate`/`screenshot`/`image-compress` 以及 `web-search`/`vscode`/`trae`/`fork` 弹框也都提供快捷键录制；覆盖值经 `setPluginKeyword` 写入后 `syncPlugins()` 重建命令表，`setHotkey`/`pluginHotkey` 读写 `PluginHotkeys`（空字符串表示清除清单自带的默认快捷键），清单可选字段 `hotkey` 作为默认全局快捷键。`registerHotkeys()` 为每个已启用插件注册 `plugin-<id>` 槽位并用 `triggerPlugin` 触发，`findHotkeyConflict` 覆盖所有插件槽位。
 
 ### 内置命令（`launcher_commands.go`）
 
@@ -212,16 +238,16 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 ### 平台适配与资源
 
-- 平台差异全部用构建标签：`capture_*`、`capture_hover_*`、`selection_*`、`perm_screen_*`、`window_level_*`。Linux 目前没有截图和选区实现。
+- 平台差异全部用构建标签：`selection_*`、`window_level_*`。Linux 目前没有选区读取实现；截图相关的平台代码在插件仓库 `plugins/screenshot`。
 - macOS 覆盖层层级/样式、键盘焦点通过 Objective-C runtime 调整（`window_level_darwin.go`）。
-- 窗口枚举（`capture_hover_darwin.go` / `capture_hover_windows.go`）：macOS 用 `CGWindowListCopyWindowInfo`（只取 `kCGWindowBounds` 等元数据，不需要窗口标题），坐标本身就是「主屏左上、y 向下、逻辑点」，与 `mygo.Rectangle` 一致，不翻转；自带一套 `pick*` 前缀的 purego 绑定，不能复用 `selection_darwin.go` 里需要先 `loadAX()` 的全局函数。Windows 用 `EnumWindows` + `DwmGetWindowAttribute`，窗口矩形是物理像素，靠「该显示器物理矩形 → `disp.Bounds`」的比例映射换算成 DIP（不能简单除以 DPI，mygo 的 DIP 原点按全屏最小 DPI 计算）；`syscall.NewCallback` 的回调注册在包级只做一次，回调内必须 recover。
+- 窗口枚举与悬停选窗（`capture_hover_*.go`）已随截图实现迁到插件仓库 `plugins/screenshot`；宿主 `selection_darwin.go` 只保留选区读取所需的 Accessibility 绑定（先 `loadAX()`）。
 - 图标：`resources/icon.png` 用 `go:embed` 嵌入；线性图标和品牌图标是 SVG 字符串表，初始化时 `ui.MustParseSVG` 解析一次，避免每帧重复解析。
 - 应用版本唯一来源是 `mygo.json` 的 `version`；`appVersion()` 优先读打包信息，开发构建回退到内嵌的 `mygo.json`。
 
 ## 测试
 
 - UI 测试用 `ui.NewTester(view, w, h)`，可 `HasText`、`Click`、模拟输入/快捷键并多次 `Frame()`。断言依赖系统中文字体，所以 CI 的 test job 固定在 `macos-latest`。
-- `capture_hover_test.go` 覆盖窗口矩形裁剪/排序/命中、单击选窗、窗口内拖拽退化成框选、有选区后不再画悬停（含像素级断言）；`capture_hover_windows_test.go`（`//go:build windows`）覆盖物理像素→DIP 换算与窗口过滤，在 windows-latest job 运行。
+- 截图相关测试（`capture_hover_test.go`、`marks_test.go`、`pin_test.go` 等）已随实现迁到插件仓库 `plugins/screenshot`；宿主用 `TestNativeToolRegistration` 等覆盖截图入口的注册与移除。
 - `render_test.go` 只在 `RENDER=1` 时运行，把功能中心（含翻译/截图/启动项展开态）、启动器快捷键弹窗、AI供应商、设置页、启动器浮窗和图片压缩窗口渲染成 PNG 到系统临时目录的 `toolbox_render`，用于人工核对布局，不参与 CI。
 - 翻译测试用 `httptest`，不访问真实接口；覆盖语言判断、Provider 过滤、百度错误码等。
 - 启动器测试分四层：`launcher_search_test.go` 覆盖评分/过滤/排序；`launcher_index_test.go` 用临时目录验证跳过规则、深度和上限；`launcher_projects_test.go` 覆盖「命令 + 空格」解析、下一级目录扫描和项目过滤；`launcher_test.go` 用 `ui.NewTester` 渲染浮窗，并注入假应用/文件/项目和 `launchApp`/`openPath`/`launchProject`，不启动真实应用。
@@ -244,7 +270,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 - 翻译凭据和 TinyPNG API Key 明文保存在 `config.json`。
 - Linux 没有截图和选区读取实现；Windows 划词在终端类应用不可用，管理员权限运行的应用也可能读不到。
-- 截图悬停选窗：候选窗口在抓屏那一刻采样一次，覆盖层打开期间真实窗口移动不会反映（这是刻意的，与冻结画面对齐）。贴图窗口属于本进程会被排除，浮在窗口上时高亮的是它背后的窗口，但输出图里仍包含贴图。Windows 上没有标题且没有 `WS_EX_APPWINDOW` 的窗口不参与命中；跨屏且两屏缩放比例不同的窗口按所在显示器 DPI 近似换算，误差在 1 DIP 级。
+- 截图悬停选窗（插件侧）：候选窗口在抓屏那一刻采样一次，覆盖层打开期间真实窗口移动不会反映（这是刻意的，与冻结画面对齐）。贴图窗口属于本进程会被排除，浮在窗口上时高亮的是它背后的窗口，但输出图里仍包含贴图。Windows 上没有标题且没有 `WS_EX_APPWINDOW` 的窗口不参与命中；跨屏且两屏缩放比例不同的窗口按所在显示器 DPI 近似换算，误差在 1 DIP 级。
 - macOS 15 对直接抓屏有约 30 天一次的「Allow For One Month」确认，与签名无关。
 - 自签名证书不能公证，新机器首次打开需在「隐私与安全性」里选择「仍要打开」；证书 2036-11-06 到期。
 - 原生 UI 没有内容自适应高度，翻译浮窗高度是估算值（`fitHeight`），改布局时要同步调整估算。启动器浮窗按 `launcherHeaderHeight` / `launcherRowHeight` 等常量估算高度（67–540），改行内边距或字号时要同步调整这些常量；结果区仍用 `Scroll` 兜底。
@@ -270,9 +296,9 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - **新增配置字段必须配迁移**：在 `migrateConfig` 里新增一级 `schemaVersion` 迁移并递增 `configSchemaVersion`，只给该级之前的配置补默认值。不能统一用 `< configSchemaVersion` 判断，否则会覆盖用户显式关闭的开关。
 - **本地运行开发版**：
   - 「打开开发版」默认指用 `bash scripts/dev.sh` 启动热更新模式：保存 Go 代码后自动重建并重启应用，不需要手动重启。它使用固定签名身份，重建后授权不丢；`go tool mygo dev` 默认是 ad-hoc 签名，每次重建都会重置授权。
-  - 应用有单实例锁。启动前先退出旧实例（`osascript -e 'quit app "toolbox Dev"'`），否则新进程只会把旧窗口唤到前台，看到的仍是旧版本。
+  - 应用有单实例锁。启动前先退出旧实例（`osascript -e 'quit app "Toolbox V3 Dev"'`），否则新进程只会把旧窗口唤到前台，看到的仍是旧版本。
   - 开发包（bundle id 带 `.dev`）与正式包是两个独立的授权对象，给其中一个授权对另一个不生效。
-  - 只有需要验证辅助功能、屏幕录制相关功能时，才改用 `open ".mygo/dev/darwin-arm64/toolbox Dev.app"` 启动不带热更新的开发包。从终端启动时 macOS 会把这两项授权归属到终端应用，表现为「授权后仍要求授权」。
+  - 只有需要验证辅助功能、屏幕录制相关功能时，才改用 `open ".mygo/dev/darwin-arm64/Toolbox V3 Dev.app"` 启动不带热更新的开发包。从终端启动时 macOS 会把这两项授权归属到终端应用，表现为「授权后仍要求授权」。
 - **改了可见界面要给用户看实际效果**：热更新进程在运行时，保存代码即自动重建，确认重建成功即可；没有运行时先按上面的方式启动，不要只交付代码和测试结果。
 - **提交与推送分开授权**：没有明确要求时不执行 `git commit`、`git push`、打 tag 或发布。「提交代码」只做本地提交，等用户单独说推送再推。
 - **提交信息**：遵循 Conventional Commits，用中文，发版相关的提交在末尾用全角括号带版本号，如 `feat: 支持截图自动框选主窗口（2.1.2）`。不添加 `Co-Authored-By`、`Generated with` 等 AI 署名。

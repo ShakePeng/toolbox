@@ -23,16 +23,24 @@ type launcherHints struct {
 
 func (a *app) launcherHints() launcherHints {
 	var h launcherHints
-	h.triggers = append(h.triggers, launcherHint{"chat", "AI 快问", "chat "})
-	if a.settings.ImageCompress.Enabled {
+	if a.plugins["image-compress"] != nil && a.settings.ImageCompress.Enabled {
 		h.triggers = append(h.triggers, launcherHint{"image-compress", "图片压缩", a.imageCompressCommand()})
 	}
-	h.triggers = append(h.triggers, launcherHint{"diff", "文件对比", "diff"})
+	for _, cmd := range a.pluginCommands {
+		if !cmd.enabled(a) {
+			continue
+		}
+		kw := cmd.Names[0]
+		if cmd.AcceptsText {
+			kw += " "
+		}
+		h.triggers = append(h.triggers, launcherHint{string(cmd.ID), cmd.Title, kw})
+	}
 	for _, src := range a.projectSources() {
 		h.triggers = append(h.triggers, launcherHint{src.id, src.label, src.prefix + " "})
 		h.projects = append(h.projects, src.prefix)
 	}
-	if a.settings.TranslationEnabled && a.settings.Hotkeys.Translate != "" {
+	if a.plugins["translate"] != nil && a.settings.TranslationEnabled && a.settings.Hotkeys.Translate != "" {
 		h.shortcuts = append(h.shortcuts, launcherHint{"translate", "划词翻译", a.settings.Hotkeys.Translate})
 	}
 	if a.settings.ScreenshotEnabled && a.settings.Hotkeys.Screenshot != "" {
@@ -90,7 +98,11 @@ func (s *launcherSession) hints(c *ui.Context) {
 						}
 						cell.Width((launcherWidth-28-20)/2).Height(hintRowHeight).Padding(0, 6).Children(func() {
 							ui.Row(c).WidthPercent(100).AlignItems(ui.Center).Gap(10).Children(func() {
-								ui.Image(c, launcherToolIcons[item.id]).Size(24, 24)
+								if id, ok := strings.CutPrefix(item.id, "plugin-"); ok && s.app.plugins[id] != nil {
+									pluginIcon(c, s.app.plugins[id].icon, 24)
+								} else {
+									ui.Image(c, launcherToolIcons[item.id]).Size(24, 24)
+								}
 								ui.Text(c, item.title).FontSize(14).Bold()
 								ui.Spacer(c)
 								if triggers {

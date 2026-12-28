@@ -8,7 +8,7 @@ import (
 )
 
 func newProjectTestSession(command string) *launcherSession {
-	a := newTestApp()
+	a := newSourceTestApp()
 	a.settings.LauncherVSCodeEnabled = true
 	a.settings.LauncherVSCodeCommand = command
 	return &launcherSession{app: a}

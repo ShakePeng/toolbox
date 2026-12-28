@@ -1,3 +1,6 @@
+//go:build ignore
+
+// 阶段 6 迁移前的副本，运行实现和测试由 toolbox-plugins 维护。
 package main
 
 import (

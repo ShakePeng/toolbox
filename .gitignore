@@ -11,5 +11,3 @@ mygo_windows_*.syso
 /signing/tmp/
 /signing/*.key
 /signing/*.pem
-
-/diffui/node_modules/

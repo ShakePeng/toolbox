@@ -1,0 +1,403 @@
+package main
+
+import (
+	"context"
+	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/egoist/mygo/ui"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+	"toolbox/internal/store"
+)
+
+func TestPluginStore(t *testing.T) {
+	for _, light := range []bool{false, true} {
+		a := newTestApp()
+		a.settings.LightTheme = light
+		diff := sdk.Manifest{ID: "file-diff", Name: "文件对比", Keyword: "diff", APIVersion: 1}
+		example := sdk.Manifest{ID: "example", Name: "插件示例", Keyword: "example", APIVersion: 1}
+		fork := sdk.Manifest{ID: "fork", Type: "project", Label: "Fork", Name: "Fork 快速打开", Keyword: "fork", Hotkey: "Alt+Shift+F", APIVersion: 1}
+		a.applyPlugins(t.Context(), []sdk.Manifest{diff, example})
+		a.storePage.catalog.Plugins = []store.Plugin{
+			{Manifest: diff, Version: "0.1.0", Assets: map[string]store.Asset{storePlatform: {Size: 4668299}}},
+			{Manifest: example, Version: "0.1.0", Assets: map[string]store.Asset{storePlatform: {Size: 1000}}},
+			{Manifest: fork, Version: "0.1.0", Assets: map[string]store.Asset{storePlatform: {Size: 278}}},
+		}
+		w, h := 1080, 760
+		if light {
+			w, h = 900, 640
+		}
+		tt := ui.NewTester(a.view, w, h)
+		if err := tt.Click("插件商店"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("文件对比") || !tt.HasText("插件示例") || a.section != "store" {
+			t.Fatal(tt.Texts())
+		}
+		if !tt.HasText("Fork 快速打开") || !tt.HasText("快捷键") {
+			t.Fatal("配置型插件的触发词与快捷键应显示在商店卡片", tt.Texts())
+		}
+		if rows, n := a.storeItems(&a.storePage); len(rows) != 3 || n != 0 {
+			t.Fatal("重复条目或计数错误")
+		}
+		if os.Getenv("RENDER") != "" {
+			name := "store-dark.png"
+			if light {
+				name = "store-light.png"
+			}
+			f, err := os.Create(".mygo/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+		}
+		a.storePage.installed = map[string]store.State{"example": {Current: a.storePage.catalog.Plugins[1]}}
+		a.applyPlugins(t.Context(), []sdk.Manifest{example})
+		tt.Frame()
+		if !tt.HasText("未安装") {
+			t.Fatal(tt.Texts())
+		}
+		if err := tt.Click("已安装"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if tt.HasText("文件对比") || !tt.HasText("插件示例") {
+			t.Fatal(tt.Texts())
+		}
+		if err := tt.Click("全部"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		a.storePage.query = "不存在"
+		tt.Frame()
+		if !tt.HasText("没有匹配的插件") {
+			t.Fatal(tt.Texts())
+		}
+		a.storePage.refreshing = true
+		tt.Frame()
+		if !tt.HasText("刷新中…") {
+			t.Fatal("刷新时应显示加载状态", tt.Texts())
+		}
+		a.storePage.refreshing = false
+	}
+}
+
+func TestStoreDiffLifecycle(t *testing.T) {
+	if os.Getenv("TOOLBOX_STORE_LIVE") == "" {
+		t.Skip("仅显式运行本机签名包验证")
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, appName, "local-store")
+	m := store.Manager{Dir: t.TempDir(), Local: true, Platform: storePlatform, Host: "3.0.0"}
+	if err = os.Symlink(filepath.Join(source, "packages"), filepath.Join(m.Dir, "packages")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(filepath.Join(source, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	c, err := store.Read(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := c.Search("file-diff", storePlatform)
+	if len(items) != 1 {
+		t.Fatal("缺少候选文件对比")
+	}
+	item := items[0]
+	a := newTestApp()
+	a.storePage.ctx = t.Context()
+	a.storePage.manager = m
+	a.storePage.catalog = c
+	a.storePage.installed = map[string]store.State{}
+	a.settings.HasCompletedOnboarding = true
+	check := func(ok bool) {
+		t.Helper()
+		a.syncPlugins()
+		tt := ui.NewTester(a.view, 1080, 1300)
+		tt.Frame()
+		if tt.HasText("文件对比") != ok {
+			t.Fatal("功能中心入口错误")
+		}
+		for _, q := range []string{"diff", "文件对比"} {
+			if _, _, found := a.matchBuiltinCommand(q); found != ok {
+				t.Fatal("命令入口错误", q)
+			}
+		}
+		hint := false
+		for _, h := range a.launcherHints().triggers {
+			if h.value == "diff" {
+				hint = true
+			}
+		}
+		if hint != ok {
+			t.Fatal("启动器提示错误")
+		}
+	}
+	check(false)
+	state, err := m.Install(t.Context(), item, store.State{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.storePage.installed[item.ID] = state
+	check(true)
+	// 同一 ID 的本地开发副本只临时接管，退出联调后恢复原商店入口。
+	dev := item.Manifest
+	dev.Entry = filepath.Join(m.Dir, "dev-plugins", "test")
+	a.settings.LocalDebug = true
+	a.devManifests = []sdk.Manifest{dev}
+	check(true)
+	if !a.plugins[item.ID].process.Development || len(a.pluginCommands) != 1 {
+		t.Fatal("开发版接管失败")
+	}
+	a.settings.LocalDebug = false
+	a.devManifests = nil
+	check(true)
+	if a.plugins[item.ID].process.Development || a.plugins[item.ID].manifest.Entry != m.Manifest(item).Entry {
+		t.Fatal("退出开发模式后未恢复商店版")
+	}
+	p := a.plugins[item.ID]
+	cmd, _, _ := a.matchBuiltinCommand("diff")
+	if err = cmd.Run(&launcherSession{app: a}, ""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	for !p.process.Running() && ctx.Err() == nil {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err = p.process.Call(ctx, sdk.Command{Action: "status"}); err != nil || ctx.Err() != nil {
+		t.Fatal("未成功启动", err)
+	}
+	p.process.Close()
+	if err = m.Remove(item); err != nil {
+		t.Fatal(err)
+	}
+	delete(a.storePage.installed, item.ID)
+	check(false)
+}
+
+func TestLightAndNativeStorePackages(t *testing.T) {
+	if os.Getenv("TOOLBOX_STORE_LIVE") == "" {
+		t.Skip("仅显式运行本机候选包验证")
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, appName, "local-store")
+	m := store.Manager{Dir: t.TempDir(), Local: true, Platform: storePlatform, Host: "3.0.0"}
+	if err = os.Symlink(filepath.Join(source, "packages"), filepath.Join(m.Dir, "packages")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(filepath.Join(source, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	catalog, err := store.Read(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newTestApp()
+	a.storePage = storeView{ctx: t.Context(), manager: m, catalog: catalog, installed: map[string]store.State{}}
+	a.settings.HasCompletedOnboarding = true
+	a.settings.LauncherVSCodeCommand = "edit"
+	a.settings.LauncherWebSearchEngines = []LauncherSearchEngine{{ID: "custom", Command: "q1", URL: "https://example.org/?q=%s"}}
+	for _, id := range []string{"vscode", "trae", "fork", "web-search", "ai-chat", "image-compress", "translate", "screenshot"} {
+		items := catalog.Search(id, storePlatform)
+		if len(items) != 1 {
+			t.Fatal("找不到候选包", id)
+		}
+		item := items[0]
+		if on := a.pluginSwitch(id); on != nil {
+			*on = true
+		}
+		for i := 0; i < 2; i++ {
+			if _, err = m.Install(t.Context(), item, store.State{}); err != nil {
+				t.Fatal(id, err)
+			}
+			a.storePage.installed, err = m.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.syncPlugins()
+			if !a.pluginEnabled(id) {
+				t.Fatal("未注册", id)
+			}
+			if id == "web-search" && (len(a.webSearchPresets()) != 3 || len(a.webSearchEngines()) != 1) {
+				t.Fatal("网页预设或已有配置丢失")
+			}
+			if item.Type == "project" {
+				src := a.projectSources()
+				if len(src) != 1 || src[0].gitOnly != (id == "fork") || id == "vscode" && src[0].prefix != "edit" {
+					t.Fatal(src)
+				}
+			}
+			tt := ui.NewTester(a.view, 1080, 1200)
+			tt.Frame()
+			if !tt.HasText(item.Name) {
+				t.Fatal("缺少卡片", id)
+			}
+			if err = m.Remove(item); err != nil {
+				t.Fatal(err)
+			}
+			delete(a.storePage.installed, id)
+			a.syncPlugins()
+			tt.Frame()
+			if tt.HasText(item.Name) || a.plugins[id] != nil || len(a.projectSources()) != 0 || len(a.webSearchEngines()) != 0 || len(a.pluginCommands) != 0 {
+				t.Fatal("卸载后入口残留", id)
+			}
+		}
+	}
+}
+
+// 线上商店与本地插件商店的列表、安装状态分离，运行时按 dev > local > store 覆盖。
+func TestLocalStoreSeparation(t *testing.T) {
+	dir := t.TempDir()
+	online := store.Manager{Dir: filepath.Join(dir, "store"), Platform: storePlatform, Host: "3.0.0"}
+	local := store.Manager{Dir: filepath.Join(dir, "local-store"), Platform: storePlatform, Host: "3.0.0", Local: true}
+	diff := sdk.Manifest{ID: "file-diff", Name: "文件对比", Keyword: "diff", APIVersion: 1}
+	example := sdk.Manifest{ID: "example", Name: "插件示例", Keyword: "example", APIVersion: 1}
+	onlineDiff := store.Plugin{Manifest: diff, Version: "0.1.0", Assets: map[string]store.Asset{storePlatform: {Entry: "file-diff", Size: 1}}}
+	onlineExample := store.Plugin{Manifest: example, Version: "0.1.0", Assets: map[string]store.Asset{storePlatform: {Entry: "example", Size: 1}}}
+	localDiff := onlineDiff
+	localDiff.Version = "0.2.0"
+	a := newTestApp()
+	a.settings.LocalDebug = true
+	a.storePage = storeView{ctx: t.Context(), manager: online, installed: map[string]store.State{}, catalog: store.Catalog{Plugins: []store.Plugin{onlineDiff, onlineExample}}}
+	a.localStorePage = storeView{ctx: t.Context(), manager: local, installed: map[string]store.State{}, catalog: store.Catalog{Plugins: []store.Plugin{localDiff}}, local: true}
+
+	if items, _ := a.storeItems(&a.storePage); len(items) != 2 {
+		t.Fatal("线上商店列表混入了本地插件", len(items))
+	}
+	if items, _ := a.storeItems(&a.localStorePage); len(items) != 1 || items[0].ID != "file-diff" || items[0].Version != "0.2.0" {
+		t.Fatal("本地商店列表不正确")
+	}
+
+	a.storePage.installed["file-diff"] = store.State{Current: onlineDiff}
+	a.syncPlugins()
+	if a.plugins["file-diff"].manifest.Entry != online.Manifest(onlineDiff).Entry {
+		t.Fatal("线上安装未生效")
+	}
+	a.localStorePage.installed["file-diff"] = store.State{Current: localDiff}
+	a.syncPlugins()
+	if a.plugins["file-diff"].manifest.Entry != local.Manifest(localDiff).Entry {
+		t.Fatal("本地候选未覆盖线上")
+	}
+	dev := localDiff.Manifest
+	dev.Entry = filepath.Join(dir, "dev-plugins", "file-diff-test")
+	a.devManifests = []sdk.Manifest{dev}
+	a.syncPlugins()
+	if p := a.plugins["file-diff"]; p.manifest.Entry != dev.Entry || !p.process.Development {
+		t.Fatal("热重载未优先")
+	}
+	a.devManifests = nil
+	a.syncPlugins()
+	if a.plugins["file-diff"].manifest.Entry != local.Manifest(localDiff).Entry {
+		t.Fatal("退出热重载后未回到本地候选")
+	}
+	delete(a.localStorePage.installed, "file-diff")
+	a.syncPlugins()
+	if a.plugins["file-diff"].manifest.Entry != online.Manifest(onlineDiff).Entry {
+		t.Fatal("卸载本地后未回落线上安装")
+	}
+
+	// 本地页只读展示热重载区块，线上商店不显示。
+	a.devManifests = []sdk.Manifest{dev}
+	a.section = "local-store"
+	tt := ui.NewTester(a.view, 1080, 900)
+	tt.Frame()
+	if !tt.HasText("热重载中") || tt.HasText("插件示例") {
+		t.Fatal("本地插件页内容错误", tt.Texts())
+	}
+	a.settings.LocalDebug = false
+	a.section = "store"
+	tt.Frame()
+	if tt.HasText("热重载中") || !tt.HasText("插件示例") {
+		t.Fatal("线上商店混入了热重载内容", tt.Texts())
+	}
+
+	// 本地调试关闭后侧栏只显示插件商店，本地安装和热重载插件都不再参与运行时合并。
+	a.storePage.installed["file-diff"] = store.State{Current: onlineDiff}
+	a.localStorePage.installed["file-diff"] = store.State{Current: localDiff}
+	a.settings.LocalDebug = false
+	a.syncPlugins()
+	if a.plugins["file-diff"].manifest.Entry != online.Manifest(onlineDiff).Entry {
+		t.Fatal("关闭本地调试后仍受本地安装影响")
+	}
+	a.devManifests = []sdk.Manifest{dev}
+	a.syncPlugins()
+	if a.plugins["file-diff"].manifest.Entry != online.Manifest(onlineDiff).Entry {
+		t.Fatal("关闭本地调试后仍加载了热重载插件")
+	}
+	if a.sectionVisible("local-store") || !a.sectionVisible("store") {
+		t.Fatal("关闭本地调试后侧栏应只显示插件商店")
+	}
+	a.settings.LocalDebug = true
+	if !a.sectionVisible("local-store") || a.sectionVisible("store") {
+		t.Fatal("开启本地调试后侧栏应只显示本地插件")
+	}
+}
+
+// 本地调试开关切换侧栏入口：开启只显示本地插件，关闭只显示插件商店。
+func TestLocalDebugToggle(t *testing.T) {
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	a.section = "store"
+	a.localStorePage.installed = map[string]store.State{"file-diff": {Current: store.Plugin{Manifest: sdk.Manifest{ID: "file-diff"}}}}
+	a.setLocalDebug(true)
+	if a.section != "local-store" || !a.settings.LocalDebug || !a.sectionVisible("local-store") || a.sectionVisible("store") {
+		t.Fatal("开启本地调试后入口状态错误", a.section)
+	}
+	a.setLocalDebug(false)
+	if a.section != "store" || a.settings.LocalDebug || a.sectionVisible("local-store") || !a.sectionVisible("store") {
+		t.Fatal("关闭本地调试后入口状态错误", a.section)
+	}
+	if len(a.localStorePage.installed) != 0 {
+		t.Fatal("关闭本地调试后应卸下本地安装")
+	}
+	cfg, err := loadConfig(a.configPath)
+	if err != nil || cfg.Settings.LocalDebug {
+		t.Fatal("本地调试状态保存错误", err)
+	}
+}
+
+// 本地调试开关位于设置页的应用行为卡片中。
+func TestLocalDebugSwitchInSettings(t *testing.T) {
+	old := devMode
+	t.Cleanup(func() { devMode = old })
+	devMode = true
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	a.section = "settings"
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if !tt.HasText("本地调试") {
+		t.Fatal(tt.Texts())
+	}
+	if err := tt.Click("本地调试开关"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.settings.LocalDebug || a.sectionVisible("store") || !a.sectionVisible("local-store") {
+		t.Fatal("设置页开关未生效")
+	}
+	if err := tt.Click("本地调试开关"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.settings.LocalDebug || !a.sectionVisible("store") || a.sectionVisible("local-store") {
+		t.Fatal("设置页开关关闭未生效")
+	}
+}

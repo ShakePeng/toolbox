@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"crypto/md5"
-	"crypto/sha256"
+
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -279,32 +279,5 @@ func TestAIStreamInterrupted(t *testing.T) {
 		if _, err := readTranslationStream(strings.NewReader(data), nil); err == nil {
 			t.Error("不完整的译文应报错")
 		}
-	}
-}
-
-func TestTranslationMemoryCache(t *testing.T) {
-	s := translationSession{source: "hello", target: "zh-CN", results: make([]translationResult, 1)}
-	p := Provider{Kind: "openai-compatible", Model: "demo", Credentials: map[string]string{"apiKey": "test"}}
-	key := translationKey{model: p.Model, target: s.target, keyHash: sha256.Sum256([]byte("test")), sourceHash: sha256.Sum256([]byte(s.source))}
-	r := translationResult{Kind: p.Kind, Loading: true, Text: "你好"}
-	s.results[0] = r
-	s.remember(key, r)
-	if _, ok := s.firstSuccess(); ok || s.cached(key) != "" {
-		t.Fatal("流式输出中不能复制或缓存")
-	}
-	r.Loading = false
-	s.remember(key, r)
-	s.request(0, p, false)
-	if !s.results[0].Cached || s.results[0].Text != "你好" {
-		t.Fatal("重复翻译应直接命中缓存")
-	}
-	other := key
-	other.model = "other"
-	if s.cached(other) != "" {
-		t.Fatal("模型间不可共用缓存")
-	}
-	s.cache[0].expires = time.Now().Add(-time.Second)
-	if s.cached(key) != "" {
-		t.Fatal("缓存应过期")
 	}
 }

@@ -9,16 +9,21 @@ import (
 	"unicode/utf8"
 )
 
-// 网页搜索预设。触发词选短、且不容易和项目名混淆的形式。
-var webSearchPresets = []LauncherSearchEngine{
-	{ID: "baidu", Name: "百度", Command: "bd", URL: "https://www.baidu.com/s?wd=%s"},
-	{ID: "google", Name: "Google", Command: "gg", URL: "https://www.google.com/search?q=%s"},
-	{ID: "bing", Name: "Bing", Command: "bing", URL: "https://www.bing.com/search?q=%s"},
+func (a *app) webSearchPresets() []LauncherSearchEngine {
+	p := a.configPlugin("web-search")
+	if p == nil {
+		return nil
+	}
+	var presets []LauncherSearchEngine
+	for _, preset := range p.manifest.Presets {
+		presets = append(presets, LauncherSearchEngine(preset))
+	}
+	return presets
 }
 
 // webSearchEngines 返回可以实际使用的引擎：开关打开、触发词非空且地址带 %s。
 func (a *app) webSearchEngines() []LauncherSearchEngine {
-	if a == nil || !a.settings.LauncherWebSearchEnabled {
+	if a == nil || a.configPlugin("web-search") == nil || !a.settings.LauncherWebSearchEnabled {
 		return nil
 	}
 	var out []LauncherSearchEngine
@@ -100,7 +105,7 @@ func (a *app) addWebSearchPreset(id string) {
 		}
 	}
 	var preset LauncherSearchEngine
-	for _, p := range webSearchPresets {
+	for _, p := range a.webSearchPresets() {
 		if p.ID == id {
 			preset = p
 			break
@@ -150,7 +155,7 @@ func (a *app) webSearchCommandConflict(engineID, command string) string {
 	if command == "" {
 		return ""
 	}
-	if isBuiltinCommand(command) {
+	if a.isBuiltinCommand(command) {
 		return "“" + command + "”是内置命令，不能作为搜索触发词"
 	}
 	for _, reserved := range []string{a.vscodeCommand(), a.traeCommand(), a.forkCommand()} {
@@ -175,7 +180,7 @@ func (a *app) projectCommandConflict(command string) string {
 	if command == "" {
 		return ""
 	}
-	if isBuiltinCommand(command) {
+	if a.isBuiltinCommand(command) {
 		return "“" + command + "”是内置命令，不能作为触发词"
 	}
 	for _, eng := range a.settings.LauncherWebSearchEngines {

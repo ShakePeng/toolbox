@@ -11,7 +11,7 @@ import (
 
 // Fork 项目模式：输入 fork + 空格进入，只匹配自己配置的前缀。
 func TestProjectQueryFork(t *testing.T) {
-	a := newTestApp()
+	a := newSourceTestApp()
 	a.settings.LauncherForkEnabled = true
 	a.settings.LauncherForkCommand = "fork"
 	s := &launcherSession{app: a}
@@ -76,7 +76,7 @@ func TestActivateProjectUsesForkLauncher(t *testing.T) {
 
 // Fork 配置完全独立：和 VS Code 的弹框设置互不影响，键名不能冲突。
 func TestForkSettingsCard(t *testing.T) {
-	a := newTestApp()
+	a := newSourceTestApp()
 	a.settings.LauncherForkEnabled = true
 	a.settings.LauncherForkCommand = "fork"
 	a.settings.LauncherForkFolders = []string{"/repos"}

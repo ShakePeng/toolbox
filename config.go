@@ -25,6 +25,11 @@ func configPath() (string, error) {
 // loadConfig 读取配置；文件不存在时写入一份默认配置并返回。
 // 解析失败时回退默认值而不是崩溃，避免旧/损坏配置卡死启动。
 func loadConfig(path string) (Config, error) {
+	return loadVersionedConfig(path, !v3Development)
+}
+
+// 2.x 和 V3 开发版曾共用 v17，只有正式版的原配置目录允许启动自动迁移。
+func loadVersionedConfig(path string, upgrade bool) (Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		cfg := defaultConfig()
@@ -33,11 +38,38 @@ func loadConfig(path string) (Config, error) {
 	if err != nil {
 		return defaultConfig(), err
 	}
-	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	var document struct {
+		Settings      *Settings  `json:"settings"`
+		SchemaVersion int        `json:"schemaVersion"`
+		Providers     []Provider `json:"providers"`
+	}
+	if err := json.Unmarshal(data, &document); err != nil {
 		return defaultConfig(), fmt.Errorf("解析配置失败：%w", err)
 	}
+	if document.Settings == nil {
+		return defaultConfig(), errors.New("配置缺少 settings，已暂停写入")
+	}
+	cfg := Config{SchemaVersion: document.SchemaVersion, Settings: *document.Settings, Providers: document.Providers}
+	if cfg.SchemaVersion < 0 || cfg.Settings.SchemaVersion < 0 || cfg.SchemaVersion > configSchemaVersion || cfg.Settings.SchemaVersion > configSchemaVersion {
+		return defaultConfig(), errors.New("配置版本不兼容，已暂停写入")
+	}
+	if cfg.SchemaVersion == 0 {
+		cfg.SchemaVersion = cfg.Settings.SchemaVersion
+	}
+	legacy := cfg.SchemaVersion < 18
 	migrateConfig(&cfg)
+	if legacy {
+		cfg.Settings.PendingPlugins = nil
+		if upgrade {
+			if err := backupLegacy(path, data); err != nil {
+				return defaultConfig(), fmt.Errorf("备份 2.x 配置失败：%w", err)
+			}
+			cfg.Settings.PendingPlugins = legacyTools()
+			if err := saveConfig(path, cfg); err != nil {
+				return defaultConfig(), fmt.Errorf("迁移配置失败：%w", err)
+			}
+		}
+	}
 	return cfg, nil
 }
 

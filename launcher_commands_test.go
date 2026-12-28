@@ -12,12 +12,12 @@ func TestMatchBuiltinCommand(t *testing.T) {
 		arg   string
 		ok    bool
 	}{
-		{"chat", cmdChat, "", true},
-		{"CHAT 怎么查看端口", cmdChat, "怎么查看端口", true},
+		{"chat", "", "", false},
+		{"CHAT 怎么查看端口", "", "", false},
 		{"cha private", "", "", false},
 		{"ai", cmdAI, "", true},
-		{"diff", cmdDiff, "", true},
-		{"文件对比", cmdDiff, "", true},
+		{"diff", "", "", false},
+		{"文件对比", "", "", false},
 		{"rei", cmdReindex, "", true},
 		{"重建", cmdReindex, "", true},
 		{"索引", cmdReindex, "", true},
@@ -43,7 +43,7 @@ func TestMatchBuiltinCommand(t *testing.T) {
 		{"u", builtinCommandID(""), "", false},
 		{"foo", builtinCommandID(""), "", false},
 	} {
-		cmd, arg, ok := matchBuiltinCommand(tc.query)
+		cmd, arg, ok := newApp().matchBuiltinCommand(tc.query)
 		if ok != tc.ok {
 			t.Fatalf("matchBuiltinCommand(%q) 命中=%v，期望 %v", tc.query, ok, tc.ok)
 		}
@@ -74,7 +74,7 @@ func TestIsBuiltinCommandExact(t *testing.T) {
 		{"翻译", false},
 		{"", false},
 	} {
-		if got := isBuiltinCommand(tc.name); got != tc.want {
+		if got := newApp().isBuiltinCommand(tc.name); got != tc.want {
 			t.Errorf("isBuiltinCommand(%q) = %v，期望 %v", tc.name, got, tc.want)
 		}
 	}
@@ -100,7 +100,7 @@ func TestBuiltinCommandTableWellFormed(t *testing.T) {
 		if cmd.Run == nil {
 			t.Errorf("命令 %q 没有 Run", cmd.ID)
 		}
-		if _, ok := lookupBuiltinCommand(cmd.ID); !ok {
+		if _, ok := newApp().lookupBuiltinCommand(cmd.ID); !ok {
 			t.Errorf("命令 %q 无法按 ID 查回", cmd.ID)
 		}
 	}

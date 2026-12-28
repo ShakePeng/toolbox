@@ -35,7 +35,7 @@ func (a *app) vscodeCommand() string {
 	// 配置被手工改成内置命令时退回默认值，否则「命令 + 空格」永远进不了
 	// 项目模式。
 	cmd := strings.TrimSpace(a.settings.LauncherVSCodeCommand)
-	if cmd == "" || isBuiltinCommand(cmd) {
+	if cmd == "" || a.isBuiltinCommand(cmd) {
 		return "code"
 	}
 	return cmd
@@ -230,8 +230,8 @@ type vscodeState struct {
 
 // detectVSCodeCommand 在后台检测命令并自动配置。结果通过 win.Update 回主线程。
 func (a *app) detectVSCodeCommand() {
-	if a == nil || !a.settings.LauncherVSCodeEnabled {
-		a.vscode = vscodeState{}
+	if a == nil || a.configPlugin("vscode") == nil || !a.settings.LauncherVSCodeEnabled {
+		a.vscode = vscodeState{gen: a.vscode.gen + 1}
 		a.refreshMain()
 		if a != nil && a.launcher != nil {
 			a.launcher.vscodeChanged()
@@ -279,7 +279,7 @@ func (a *app) detectVSCodeCommand() {
 
 // ensureVSCodeProbe 只在已启用且尚未得到结果时触发检测。
 func (a *app) ensureVSCodeProbe() {
-	if a == nil || !a.settings.LauncherVSCodeEnabled {
+	if a == nil || a.configPlugin("vscode") == nil || !a.settings.LauncherVSCodeEnabled {
 		return
 	}
 	if a.vscode.effective != "" || a.vscode.checking || a.vscode.checked {
@@ -289,7 +289,7 @@ func (a *app) ensureVSCodeProbe() {
 }
 
 func (a *app) vscodeStatusText() string {
-	if !a.settings.LauncherVSCodeEnabled {
+	if a.configPlugin("vscode") == nil || !a.settings.LauncherVSCodeEnabled {
 		return "未开启"
 	}
 	if a.vscode.checking {

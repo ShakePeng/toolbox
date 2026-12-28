@@ -116,7 +116,7 @@ func TestWebSearchCommandConflict(t *testing.T) {
 }
 
 func TestWebSearchPresetsAndRemove(t *testing.T) {
-	a := newTestApp()
+	a := newSourceTestApp()
 	// add/remove 会 persist，指向临时文件避免写用户配置。
 	a.configPath = filepath.Join(t.TempDir(), "config.json")
 
@@ -138,7 +138,7 @@ func TestWebSearchPresetsAndRemove(t *testing.T) {
 
 // 地址缺少 %s 的引擎不参与匹配，避免打开一个没有关键词的地址。
 func TestWebSearchRequiresPlaceholder(t *testing.T) {
-	a := newTestApp()
+	a := newSourceTestApp()
 	a.settings.LauncherWebSearchEnabled = true
 	a.settings.LauncherWebSearchEngines = []LauncherSearchEngine{
 		{ID: "broken", Name: "坏地址", Command: "xx", URL: "https://example.com/search"},

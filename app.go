@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/ShakePeng/toolbox-plugins/sdk"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
@@ -12,8 +16,18 @@ import (
 
 // app 是整个界面的状态。字段都在主线程读写：view 与各种回调。
 type app struct {
-	win  *mygo.Window
-	tray *mygo.Tray
+	storePage      storeView
+	localStorePage storeView
+	// storeBusy 是全局插件操作锁（安装/卸载/旧版恢复），值为插件 ID 或 upgradeBusy。
+	storeBusy string
+	// devManifests 是 dev-plugins 热重载监听到的插件，优先级最高。
+	devManifests   []sdk.Manifest
+	devWatchStop   context.CancelFunc
+	plugins        map[string]*devPlugin
+	pluginCommands []builtinCommand
+	stopPlugins    func()
+	win            *mygo.Window
+	tray           *mygo.Tray
 	// trayItems 保存托盘菜单项，快捷键变更后更新对应的快捷键栏。
 	trayItems []*mygo.MenuItem
 
@@ -40,6 +54,7 @@ type app struct {
 	// featureModal 是功能中心里打开设置弹框的功能 id（translate / screenshot 等），
 	// 空串表示没有弹框；配置不再内联展开，全部收进弹框。
 	featureModal                string
+	pluginKeywordDraft          string
 	featureQuery, featureFilter string
 	featureCollapsed            map[string]bool
 
@@ -56,17 +71,9 @@ type app struct {
 
 	registered map[string]string
 
-	capture *captureSession
-	// pins 是当前贴在桌面上的截图，每张一个独立窗口。
-	pins []*pinWindow
-	// trans 是复用的划词翻译浮窗，首次划词时创建。
-	trans *translationSession
+	translationSeq uint64
 	// launcher 是复用的快速启动浮窗，首次唤起时创建。
 	launcher *launcherSession
-	// compressor 是独立的图片压缩窗口，关闭只隐藏，批量任务继续保留。
-	compressor *imageCompressSession
-	diff       *mygo.Window
-	chatWeb    *mygo.Window
 	// vscode 保存自定义命令的探测结果，供启动页和项目模式使用。
 	vscode vscodeState
 	// fork 保存 Fork 的探测结果，没有 CLI 时回退应用本体。
@@ -105,6 +112,9 @@ func (a *app) openConfigModal(kind string) {
 func (a *app) openFeatureModal(id string) {
 	a.configModal = ""
 	a.featureModal = id
+	if pluginID, ok := strings.CutPrefix(id, "plugin-"); ok {
+		a.pluginKeywordDraft = a.pluginKeyword(pluginID)
+	}
 	a.section = "overview"
 	a.showMain()
 	a.refreshMain()
@@ -118,8 +128,9 @@ type sectionItem struct {
 
 func newApp() *app {
 	return &app{
-		section:    "overview",
-		registered: map[string]string{},
+		section:        "overview",
+		registered:     map[string]string{},
+		localStorePage: storeView{local: true},
 	}
 }
 
@@ -145,6 +156,10 @@ func (a *app) load() {
 }
 
 func (a *app) persist() error {
+	// 加载失败后 UI 仍可使用，但不能把默认值写回损坏或高版本的配置。
+	if a.loadErr != "" {
+		return fmt.Errorf("配置只读：%s", a.loadErr)
+	}
 	if a.configPath == "" {
 		p, err := configPath()
 		if err != nil {
@@ -318,6 +333,12 @@ func (a *app) navItem(c *ui.Context, it sectionItem) {
 	})
 	if b.Clicked() {
 		a.section = it.id
+		switch it.id {
+		case "store":
+			a.loadStore(&a.storePage, false)
+		case "local-store":
+			a.loadStore(&a.localStorePage, false)
+		}
 	}
 }
 
@@ -346,6 +367,10 @@ func (a *app) content(c *ui.Context) {
 						})
 					}
 					switch a.section {
+					case "store":
+						a.storeSection(c, &a.storePage)
+					case "local-store":
+						a.storeSection(c, &a.localStorePage)
 					case "commands":
 						a.homeCommandsSection(c)
 					case "ai":
@@ -506,17 +531,12 @@ func (a *app) setLightTheme(light bool) {
 	if a.launcher != nil {
 		a.launcher.refresh()
 	}
-	if a.trans != nil {
-		a.trans.refresh()
-	}
-	if a.compressor != nil && a.compressor.win != nil {
-		a.compressor.win.Invalidate()
-	}
-	if a.diff != nil {
-		if err := diffTheme.Emit(a.diff, light); err != nil {
-			a.toast("同步对比主题失败：" + err.Error())
+	for _, p := range a.plugins {
+		if p.process.Running() {
+			a.callPlugin(p, sdk.Command{Action: "theme", Light: light})
 		}
 	}
+
 }
 
 func behaviorChoice(c *ui.Context, title string, labels [2]string, selected bool, change func(bool)) {
@@ -552,16 +572,30 @@ func (a *app) settingsSection(c *ui.Context) {
 				a.toast("保存关闭行为失败：" + err.Error())
 			}
 		})
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
-				ui.Text(c, "开机自动启动").FontSize(13)
-				ui.Text(c, "登录系统后在托盘常驻").FontSize(11).TextColor(colTextMuted)
-			})
-			if ui.Switch(c, &a.settings.LaunchAtLogin).Label("开机自动启动").Changed() {
-				if err := mygo.App.SetOpenAtLogin(a.settings.LaunchAtLogin); err != nil {
-					a.toast("设置开机自启失败：" + err.Error())
+		ui.Column(c).Gap(16).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).Gap(3).Children(func() {
+					ui.Text(c, "开机自动启动").FontSize(13)
+					ui.Text(c, "登录系统后在托盘常驻").FontSize(11).TextColor(colTextMuted)
+				})
+				if ui.Switch(c, &a.settings.LaunchAtLogin).Label("开机自动启动").Changed() {
+					if err := mygo.App.SetOpenAtLogin(a.settings.LaunchAtLogin); err != nil {
+						a.toast("设置开机自启失败：" + err.Error())
+					}
+					_ = a.persist()
 				}
-				_ = a.persist()
+			})
+			if devMode {
+				ui.Row(c).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Grow(1).Gap(3).Children(func() {
+						ui.Text(c, "本地调试").FontSize(13)
+						ui.Text(c, "开启后只显示本地插件入口，关闭后只显示插件商店").FontSize(11).TextColor(colTextMuted)
+					})
+					on := a.settings.LocalDebug
+					if ui.Switch(c, &on).Label("本地调试开关").Changed() {
+						a.setLocalDebug(on)
+					}
+				})
 			}
 		})
 	})
@@ -595,13 +629,13 @@ func (a *app) intro(c *ui.Context, eyebrow, title, desc string, right func()) {
 	})
 }
 
-func (a *app) permissionStrip(c *ui.Context, title, kind string, ok bool) {
+func (a *app) permissionStrip(c *ui.Context, title string, ok bool) {
 	settingsRow(c, title, func() {
 		if ok {
 			ui.Icon(c, icon("check")).FontSize(15).TextColor(colSuccess)
 			ui.Text(c, "已授权").FontSize(13).TextColor(colSuccess)
 		} else if ghostBtn(c, "前往授权").TextColor(colAccentStr).Clicked() {
-			a.onPermission(kind)
+			a.onPermission()
 		}
 	})
 }
@@ -649,8 +683,21 @@ func (a *app) hotkeyRecorder(c *ui.Context, slot string) {
 					}
 				}
 			}
-		} else if secondaryBtn(c, "录制").MinHeight(32).Clicked() {
-			a.startRecording(slot)
+		} else {
+			if secondaryBtn(c, "录制").MinHeight(32).Clicked() {
+				a.startRecording(slot)
+			}
+			if strings.HasPrefix(slot, "plugin-") && acc != "" && ghostBtn(c, "清除").Clicked() {
+				a.setHotkey(slot, "")
+				if err := a.persist(); err != nil {
+					a.toast("保存失败：" + err.Error())
+				} else {
+					a.toast("快捷键已清除")
+					if a.win != nil {
+						a.registerHotkeys()
+					}
+				}
+			}
 		}
 	})
 }
@@ -718,12 +765,19 @@ func ghostBtn(c *ui.Context, label string) ui.Element {
 // ---------------- 动作 ----------------
 
 func (a *app) visibleSections() []sectionItem {
-	return []sectionItem{
-		{"overview", "功能中心", "home"},
-		{"commands", "内置命令", "code"},
-		{"ai", "AI供应商", "provider"},
-		{"settings", "设置", "settings"},
+	items := []sectionItem{{"overview", "功能中心", "home"}}
+	if !devMode || !a.settings.LocalDebug {
+		items = append(items, sectionItem{"store", "插件商店", "store"})
 	}
+	if devMode && a.settings.LocalDebug {
+		items = append(items, sectionItem{"local-store", "本地插件", "folder"})
+	}
+	items = append(items,
+		sectionItem{"commands", "内置命令", "code"},
+		sectionItem{"ai", "AI供应商", "provider"},
+		sectionItem{"settings", "设置", "settings"},
+	)
+	return items
 }
 
 func (a *app) sectionVisible(id string) bool {
@@ -736,6 +790,9 @@ func (a *app) sectionVisible(id string) bool {
 }
 
 func (a *app) currentHotkey(slot string) string {
+	if id, ok := strings.CutPrefix(slot, "plugin-"); ok {
+		return a.pluginHotkey(id)
+	}
 	switch slot {
 	case "translate":
 		return a.settings.Hotkeys.Translate
@@ -748,6 +805,17 @@ func (a *app) currentHotkey(slot string) string {
 }
 
 func (a *app) setHotkey(slot, acc string) {
+	if id, ok := strings.CutPrefix(slot, "plugin-"); ok {
+		if a.settings.PluginHotkeys == nil {
+			a.settings.PluginHotkeys = map[string]string{}
+		}
+		if p := a.plugins[id]; acc != "" && p != nil && strings.EqualFold(acc, p.manifest.Hotkey) {
+			delete(a.settings.PluginHotkeys, id)
+			return
+		}
+		a.settings.PluginHotkeys[id] = acc
+		return
+	}
 	switch slot {
 	case "translate":
 		a.settings.Hotkeys.Translate = acc
@@ -769,6 +837,21 @@ func (a *app) findHotkeyConflict(slot string) (string, bool) {
 		{"translate", "划词翻译"},
 		{"screenshot", "截图标注"},
 		{"launcher", "启动器"},
+	}
+	ids := make([]string, 0, len(a.plugins))
+	for id := range a.plugins {
+		if id == "translate" || id == "screenshot" {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		label := id
+		if p := a.plugins[id]; p != nil && p.manifest.Name != "" {
+			label = p.manifest.Name
+		}
+		others = append(others, struct{ slot, label string }{"plugin-" + id, label})
 	}
 	for _, o := range others {
 		if o.slot == slot {
@@ -792,6 +875,10 @@ func (a *app) afterFeatureChange(kind string) {
 	}
 	a.registerHotkeys()
 	label, on := a.featureMeta(kind)
+	if kind == "translate" && !on {
+		a.translationSeq++
+		a.hideTool(kind)
+	}
 	switch {
 	case on:
 		a.toast(label + " 已开启")
@@ -850,6 +937,26 @@ func (a *app) refreshUpdateState() {
 	}
 }
 
+// triggerPlugin 通过全局快捷键唤起插件；原生工具沿用各自入口。
+func (a *app) triggerPlugin(id string) {
+	switch id {
+	case "translate":
+		a.startTranslation()
+		return
+	case "screenshot":
+		a.startCapture()
+		return
+	case "image-compress":
+		a.showImageCompressor()
+		return
+	}
+	p := a.plugins[id]
+	if p == nil {
+		return
+	}
+	a.openPlugin(p, nil)
+}
+
 func (a *app) registerHotkeys() {
 	// 录制期间快捷键是刻意注销的；功能开关等路径也会走到这里，
 	// 不能把刚注销的组合键又注册回去。
@@ -857,15 +964,39 @@ func (a *app) registerHotkeys() {
 		return
 	}
 	var failed []string
-	if err := a.ensureHotkey("translate", a.settings.TranslationEnabled, a.settings.Hotkeys.Translate, a.startTranslation); err != nil {
-		failed = append(failed, a.settings.Hotkeys.Translate)
+	expected := map[string]bool{}
+	register := func(slot string, enabled bool, acc string, fn func()) {
+		expected[slot] = true
+		if err := a.ensureHotkey(slot, enabled, acc, fn); err != nil {
+			failed = append(failed, acc)
+		}
 	}
-	if err := a.ensureHotkey("screenshot", a.settings.ScreenshotEnabled, a.settings.Hotkeys.Screenshot, a.startCapture); err != nil {
-		failed = append(failed, a.settings.Hotkeys.Screenshot)
-	}
+	register("translate", a.plugins["translate"] != nil && a.settings.TranslationEnabled, a.settings.Hotkeys.Translate, a.startTranslation)
+	register("screenshot", a.plugins["screenshot"] != nil && a.settings.ScreenshotEnabled, a.settings.Hotkeys.Screenshot, a.startCapture)
 	// 启动器没有开关：它是主入口，快捷键始终注册。
-	if err := a.ensureHotkey("launcher", true, a.settings.Hotkeys.Launcher, a.startLauncher); err != nil {
-		failed = append(failed, a.settings.Hotkeys.Launcher)
+	register("launcher", true, a.settings.Hotkeys.Launcher, a.startLauncher)
+	ids := make([]string, 0, len(a.plugins))
+	for id := range a.plugins {
+		if id == "translate" || id == "screenshot" {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if a.plugins[id] == nil {
+			continue
+		}
+		pluginID := id
+		register("plugin-"+id, a.pluginEnabled(id), a.pluginHotkey(id), func() { a.triggerPlugin(pluginID) })
+	}
+	// 卸载或热重载后，已不存在的插件槽位要注销掉。
+	for slot, old := range a.registered {
+		if expected[slot] {
+			continue
+		}
+		mygo.GlobalShortcut.Unregister(old)
+		delete(a.registered, slot)
 	}
 	if len(failed) > 0 {
 		// 注册失败以前只写日志，用户会以为功能坏了。

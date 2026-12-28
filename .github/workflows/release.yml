@@ -20,7 +20,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: 校验 tag 与 mygo.json 的版本号一致
-        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version mygo.json)"
+        run: |
+          test "$(jq -r .identifier mygo.json)" != "com.example.toolbox.v3"
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version mygo.json)"
 
       # release 说明取自 CHANGELOG.md 中当前版本的小节，和更新弹窗里的说明一致。
       - name: 提取版本更新说明

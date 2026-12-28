@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/png"
 	"log"
+	"os"
 	"runtime"
 	"strings"
 
@@ -17,11 +18,44 @@ import (
 )
 
 const (
-	appName     = "Toolbox"
+	// v3Development 是编译期构建身份：开发构建使用独立的开发身份（应用名
+	// Toolbox V3 Dev、不接入更新通道、不迁移 2.x 配置），正式发布构建为 false。
+	v3Development = true
+
 	appSubtitle = "轻巧的桌面工具箱"
 	// releasePageURL 是 GitHub 发布页，“查看 Releases”和更新说明都指向它。
 	releasePageURL = "https://github.com/ShakePeng/toolbox/releases"
 )
+
+// devMode 决定是否开启插件开发能力：dev-plugins 监听、本地插件页面，
+// 以及默认不占用全局快捷键。开发构建始终开启；正式构建只在启动参数带
+// --dev 或环境变量 TOOLBOX_DEV=1 时开启。只认启动参数，不写配置文件、
+// 不提供界面开关，避免普通用户误开本地插件加载。
+var devMode = v3Development || devRequested(os.Args[1:], os.Getenv)
+
+// devRequested 判断启动参数是否要求开启插件开发模式。
+func devRequested(args []string, getenv func(string) string) bool {
+	if getenv("TOOLBOX_DEV") == "1" {
+		return true
+	}
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--dev" {
+			return true
+		}
+	}
+	return false
+}
+
+// 正式升级沿用 2.x 的单实例锁和用户目录。开发版始终使用独立身份。
+var appName = func() string {
+	if v3Development {
+		return "Toolbox V3 Dev"
+	}
+	return "Toolbox"
+}()
 
 //go:embed mygo.json
 var mygoConfigJSON []byte
@@ -41,17 +75,16 @@ func appVersion() string {
 	return "dev"
 }
 
-// PermissionStatus 是插件所需系统权限的快照。
+// PermissionStatus 是宿主所需系统权限的快照。屏幕录制权限随截图插件走，
+// 由插件进程自己申请和检测，宿主不再检查。
 type PermissionStatus struct {
-	Accessibility   bool
-	ScreenRecording bool
+	Accessibility bool
 }
 
 // permissions 用 mygo 的权限检测读取真实状态，不再写死 false。
 func permissions() PermissionStatus {
 	return PermissionStatus{
-		Accessibility:   permissionflow.Allowed(permissionflow.Accessibility),
-		ScreenRecording: permissionflow.Allowed(permissionflow.ScreenRecording),
+		Accessibility: permissionflow.Allowed(permissionflow.Accessibility),
 	}
 }
 
@@ -108,29 +141,19 @@ func (a *app) translateText(text string) {
 		a.translationNotice("没有可翻译的文字，直接在这里输入要翻译的内容", true)
 		return
 	}
-	target := resolveTargetLang(a.settings.TargetLang, text)
-	if a.trans == nil {
-		a.trans = newTranslationSession(a)
-	}
-	a.trans.translate(text, target)
+	a.sendTranslation(text, "text")
 }
-
-// translationNotice 复用翻译浮窗展示一条提示（主窗口可能处于隐藏状态）。
-// allowEdit 表示是否允许用户直接在浮窗里手动输入原文。
 func (a *app) translationNotice(msg string, allowEdit bool) {
-	if a.trans == nil {
-		a.trans = newTranslationSession(a)
+	mode := "notice"
+	if allowEdit {
+		mode = "edit"
 	}
-	a.trans.showNotice(msg, allowEdit)
+	a.sendTranslation(msg, mode)
 }
 
-// onPermission 打开系统设置里对应的授权页。
-func (a *app) onPermission(kind string) {
-	p := permissionflow.Accessibility
-	if kind == "screenRecording" {
-		p = permissionflow.ScreenRecording
-	}
-	if err := permissionflow.OpenSettings(p); err != nil {
+// onPermission 打开系统设置里的辅助功能授权页。
+func (a *app) onPermission() {
+	if err := permissionflow.OpenSettings(permissionflow.Accessibility); err != nil {
 		a.toast("请手动打开 系统设置 → 隐私与安全性 完成授权")
 	}
 }
