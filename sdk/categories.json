@@ -1,0 +1,13 @@
+[
+  {"id":"productivity","name":"效率工具"},
+  {"id":"developer","name":"开发工具"},
+  {"id":"search","name":"搜索工具"},
+  {"id":"ai","name":"AI 工具"},
+  {"id":"image","name":"图片工具"},
+  {"id":"system","name":"系统工具"},
+  {"id":"text","name":"文本处理"},
+  {"id":"file","name":"文件管理"},
+  {"id":"media","name":"音视频"},
+  {"id":"network","name":"网络工具"},
+  {"id":"other","name":"其他"}
+]

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ShakePeng/toolbox-plugins/sdk"
-	"github.com/egoist/mygo"
 	"log"
 	"os"
 	"path/filepath"
@@ -42,18 +41,18 @@ func pluginIcon(c *ui.Context, svg *ui.SVG, size float32) {
 // storeView 是一个商店页面的状态。线上商店与本地插件商店各持一份，
 // 索引、安装目录和已安装状态互不共享。
 type storeView struct {
-	icons         map[string]*ui.SVG
-	ctx           context.Context
-	manager       store.Manager
-	installed     map[string]store.State
-	ready         bool
-	catalog       store.Catalog
-	query         string
-	installedOnly bool
-	request       int
-	failed        bool
-	refreshing    bool
-	local         bool
+	icons      map[string]*ui.SVG
+	ctx        context.Context
+	manager    store.Manager
+	installed  map[string]store.State
+	ready      bool
+	catalog    store.Catalog
+	query      string
+	filter     string
+	request    int
+	failed     bool
+	refreshing bool
+	local      bool
 }
 
 func (v *storeView) key() string {
@@ -128,6 +127,57 @@ func (a *app) syncPlugins() {
 	a.applyPlugins(a.storePage.ctx, list)
 }
 
+type pluginConfirmation struct {
+	view   *storeView
+	item   store.Plugin
+	remove bool
+}
+
+func (a *app) storeConfirmModal(c *ui.Context) {
+	req := a.storeConfirm
+	if req == nil {
+		return
+	}
+	view, item := req.view, req.item
+	current := view.installed[item.ID].Current
+	action, style := "安装", btnConfirm
+	detail := "安装版本 v" + item.Version
+	if req.remove {
+		action, style = "卸载", btnDanger
+		detail = "卸载后将无法使用该插件。已有配置会保留，重新安装后可继续使用。"
+	} else if current.ID != "" {
+		action = "更新"
+		detail = "从 v" + current.Version + " 更新至 v" + item.Version
+	}
+	open := true
+	ui.Modal(c, &open, func() {
+		ui.Column(c).Width(360).Gap(14).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+				a.storePluginIcon(c, view, item)
+				ui.Text(c, action+"「"+item.Name+"」？").Grow(1).MinWidth(0).FontSize(18).Bold()
+			})
+			ui.Text(c, detail).FontSize(14).TextColor(colTextSoft)
+			if !req.remove {
+				if labels := permissionLabels(item.Permissions); labels != "" {
+					ui.Text(c, "所需权限："+labels).FontSize(13).TextColor(colTextSoft)
+				}
+			}
+			ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
+				if secondaryBtn(c, "取消").Clicked() {
+					open = false
+				}
+				if secondaryBtn(c, action, style).Label("确认" + action).Disabled(a.storeBusy != "" || !view.ready).Clicked() {
+					open = false
+					a.changePlugin(view, item, req.remove)
+				}
+			})
+		})
+	})
+	if !open {
+		a.storeConfirm = nil
+	}
+}
+
 func (a *app) changePlugin(view *storeView, item store.Plugin, remove bool) {
 	if a.storeBusy != "" || !view.ready {
 		return
@@ -162,13 +212,9 @@ func (a *app) changePlugin(view *storeView, item store.Plugin, remove bool) {
 			}
 		}
 		if err == nil && remove {
-			choice, e := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: "卸载插件", Message: "确定卸载「" + old.Current.Name + "」吗？", Buttons: []string{"取消", "卸载"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1}})
-			err = e
-			if err == nil && choice.Button == 1 {
-				err = manager.Remove(old.Current)
-				if err == nil {
-					next = store.State{}
-				}
+			err = manager.Remove(old.Current)
+			if err == nil {
+				next = store.State{}
 			}
 		} else if err == nil {
 			next, err = manager.Install(ctx, item, old)
@@ -322,20 +368,12 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 		a.devPluginsBlock(c)
 	}
 	items, installed := a.storeItems(view)
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		for i, label := range []string{"全部", "已安装"} {
-			n := len(items)
-			if i == 1 {
-				n = installed
-			}
-			b := ui.Button(c.Key(view.key()+"-"+label), fmt.Sprintf("%s  %d", label, n)).Label(label).Height(32).Padding(0, 12).Radius(8).Border(0, ui.Transparent).Background(ui.Transparent).TextColor(colTextSoft)
-			if view.installedOnly == (i == 1) {
-				b.Background(colAccentSoft).TextColor(colAccentStr).Bold()
-			}
-			if b.Clicked() {
-				view.installedOnly = i == 1
-			}
-		}
+	counts := make(map[string]int)
+	for _, item := range items {
+		counts[item.CategoryID()]++
+	}
+	ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
+		categoryTabs(c, &view.filter, counts, len(items), "已安装", installed)
 	})
 	if !view.local && len(a.settings.PendingPlugins) > 0 {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -356,11 +394,13 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 		}
 		ui.Text(c, failed).FontSize(13).TextColor(colDanger)
 	}
-	if view.installedOnly {
+	if view.filter == "已安装" {
 		items = slices.DeleteFunc(items, func(p store.Plugin) bool {
 			state, ok := view.installed[p.ID]
 			return !ok || state.Current.ID == ""
 		})
+	} else if view.filter != "" {
+		items = slices.DeleteFunc(items, func(p store.Plugin) bool { return p.CategoryID() != view.filter })
 	}
 	if len(items) == 0 {
 		label := "暂无插件"
@@ -369,7 +409,7 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 		}
 		if strings.TrimSpace(view.query) != "" {
 			label = "没有匹配的插件"
-		} else if view.installedOnly {
+		} else if view.filter == "已安装" {
 			label = "暂无已安装的插件"
 		}
 		ui.Column(c).Height(180).Center().Gap(12).Children(func() {
@@ -378,17 +418,15 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 		})
 		return
 	}
-	cols := 2
-	if a.contentWidth(c) >= 1000 {
-		cols = 3
-	}
-	for row := range slices.Chunk(items, cols) {
-		ui.Row(c).Gap(16).Children(func() {
-			for _, item := range row {
-				a.storeCard(c, view, item)
-			}
-			for i := len(row); i < cols; i++ {
-				ui.Box(c).Grow(1).Basis(0)
+	// 列容器不带内边距，让空位与实际卡片参与等宽分配。
+	for row := range slices.Chunk(items, 2) {
+		ui.Row(c).Gap(12).Children(func() {
+			for i := range 2 {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					if i < len(row) {
+						a.storeCard(c, view, row[i])
+					}
+				})
 			}
 		})
 	}
@@ -410,86 +448,101 @@ func (a *app) activeSource(p *devPlugin) string {
 	return ""
 }
 
+func (a *app) storePluginIcon(c *ui.Context, view *storeView, item store.Plugin) {
+	if item.Type != "" {
+		id := item.ID
+		if id == "web-search" {
+			id = "websearch"
+		}
+		featureIcon(c, id)
+	} else if p := a.plugins[item.ID]; p != nil {
+		pluginIcon(c, p.icon, 32)
+	} else {
+		pluginIcon(c, view.icons[item.ID], 32)
+	}
+}
+
 func (a *app) storeCard(c *ui.Context, view *storeView, item store.Plugin) {
 	p := a.plugins[item.ID]
 	installed := view.installed[item.ID].Current
 	has := installed.ID != ""
 	active := p != nil && (!has || p.manifest.Entry != view.manager.Manifest(installed).Entry)
 	update := has && store.Newer(item.Version, installed.Version)
-	ui.Column(c.Key(view.key()+"-card-"+item.ID)).Grow(1).Basis(0).MinWidth(0).Padding(20).Gap(16).Radius(16).Background(colCard).Border(1, colLine).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			if item.Type != "" {
-				id := item.ID
-				if id == "web-search" {
-					id = "websearch"
+	version := item.Version
+	if has {
+		version = installed.Version
+	}
+	desc := item.Description
+	if desc == "" {
+		desc = item.ID
+	}
+	if active || p != nil && p.process.Development {
+		if note := a.activeSource(p); note != "" {
+			desc = note + " · " + desc
+		}
+	}
+	permissions := permissionLabels(item.Permissions)
+	ui.Row(c.Key(view.key()+"-card-"+item.ID)).Height(80).Padding(0, 14).Gap(10).AlignItems(ui.Center).
+		Radius(12).Background(colCard).Border(1, colLine).Children(func() {
+		a.storePluginIcon(c, view, item)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, item.Name).FontSize(15).Bold().MinWidth(0).MaxLines(1).Tooltip(item.Name)
+				if version != "" {
+					ui.Text(c, "v"+version).FontSize(11).TextColor(colTextMuted).Shrink(0)
 				}
-				featureIcon(c, id)
-			} else if p != nil {
-				pluginIcon(c, p.icon, 32)
-			} else {
-				pluginIcon(c, view.icons[item.ID], 32)
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, item.Name).FontSize(16).Bold().MaxLines(1)
-				ui.Text(c, item.ID).FontSize(12).TextColor(colTextMuted).MaxLines(1)
 			})
-			if has {
-				pill(c, "已安装", colAccentSoft, colAccentStr)
-			} else {
-				pill(c, "未安装", colBgSoft, colTextMuted)
-			}
+			ui.Text(c, desc).FontSize(12).TextColor(colTextSoft).MaxLines(1).Tooltip(desc)
 		})
-		meta := "本地开发版"
-		if item.Version != "" {
-			size := item.Assets[storePlatform].Size
-			prefix := "可安装"
-			if size < 1000 {
-				meta = fmt.Sprintf("%s v%s  ·  %d B", prefix, item.Version, size)
-			} else {
-				meta = fmt.Sprintf("%s v%s  ·  %.1f MB", prefix, item.Version, float64(size)/1e6)
-			}
+		if a.storeBusy == item.ID {
+			ui.Spinner(c)
+			return
 		}
-		if has {
-			meta = "已安装 v" + installed.Version
+		if item.Version != "" && (!has || update) {
+			action := "安装"
 			if update {
-				meta += "  →  v" + item.Version
+				action = "更新"
 			}
-		}
-		if active || p != nil && p.process.Development {
-			if note := a.activeSource(p); note != "" {
-				meta += "  ·  " + note
+			tip := action + " v" + item.Version
+			if permissions != "" {
+				tip += " · 权限：" + permissions
 			}
+			if ui.Button(c, action).Disabled(a.storeBusy != "").Label(action+item.Name).Tooltip(tip).
+				MinHeight(26).Height(26).Padding(0, 9).Radius(7).FontSize(12).
+				Background(colAccentSoft).TextColor(colAccentStr).Border(0, ui.Transparent).Clicked() {
+				a.storeConfirm = &pluginConfirmation{view: view, item: item}
+			}
+		} else if has {
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Icon(c, icon("check")).FontSize(15).TextColor(colSuccess)
+				ui.Text(c, "已安装").FontSize(12).TextColor(colSuccess)
+			})
 		}
-		ui.Text(c, meta).FontSize(13).TextColor(colTextSoft)
-		// 权限来自索引里的清单，安装前就能看到插件需要哪些系统能力。
-		if labels := permissionLabels(item.Permissions); labels != "" {
-			ui.Text(c, "权限："+labels).FontSize(12).TextColor(colTextMuted).MaxLines(1)
-		}
-		ui.Box(c).Height(1).Background(colLine)
-		ui.Row(c).Height(32).Gap(8).AlignItems(ui.Center).Children(func() {
-			if item.ID != "translate" && item.ID != "screenshot" && item.Keyword != "" {
-				ui.Text(c, "触发词").FontSize(12).TextColor(colTextMuted)
-				pill(c, item.Keyword, colBgSoft, colTextSoft)
+		ghostBtn(c.Key("more-"+item.ID), "•••").Label(item.Name+"更多操作").Tooltip("插件信息与操作").Size(28, 28).Border(0, ui.Transparent).Padding(0).Menu(func(m *ui.Menu) {
+			m.Item(item.ID).Disabled(true)
+			if item.Keyword != "" && item.ID != "translate" && item.ID != "screenshot" {
+				m.Item("触发词：" + item.Keyword).Disabled(true)
 			}
 			if item.Hotkey != "" {
-				ui.Text(c, "快捷键").FontSize(12).TextColor(colTextMuted)
-				pill(c, formatHotkey(item.Hotkey), colBgSoft, colTextSoft)
+				m.Item("快捷键：" + formatHotkey(item.Hotkey)).Disabled(true)
 			}
-			ui.Spacer(c)
-			if a.storeBusy == item.ID {
-				ui.Spinner(c)
-				return
+			if permissions != "" {
+				m.Item("权限：" + permissions).Disabled(true)
 			}
-			if has && ghostBtn(c, "卸载").Disabled(a.storeBusy != "").Label("卸载"+item.Name).Height(32).Padding(0, 6).Clicked() {
-				a.changePlugin(view, item, true)
-			}
-			if item.Version != "" && (!has || update) {
-				action := "安装"
-				if update {
-					action = "更新"
+			if size := item.Assets[storePlatform].Size; size > 0 && (!has || update) {
+				label := fmt.Sprintf("%d B", size)
+				if size >= 1000 {
+					label = fmt.Sprintf("%.1f KB", float64(size)/1e3)
 				}
-				if secondaryBtn(c, action, btnConfirm).Disabled(a.storeBusy != "").Label(action+item.Name).Height(32).Padding(0, 10).Clicked() {
-					a.changePlugin(view, item, false)
+				if size >= 1e6 {
+					label = fmt.Sprintf("%.1f MB", float64(size)/1e6)
+				}
+				m.Item("下载大小：" + label).Disabled(true)
+			}
+			if has {
+				m.Separator()
+				if m.Item("卸载").Danger().Disabled(a.storeBusy != "").Chosen() {
+					a.storeConfirm = &pluginConfirmation{view: view, item: installed, remove: true}
 				}
 			}
 		})

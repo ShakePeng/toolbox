@@ -3,6 +3,7 @@ package sdk
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -49,6 +50,7 @@ func PermissionLabel(name string) string {
 
 // Manifest 的空类型兼容原生插件，配置型插件只声明宿主支持的能力。
 type Manifest struct {
+	Category       string         `json:"category,omitempty"`
 	Type           string         `json:"type,omitempty"`
 	Label          string         `json:"label,omitempty"`
 	GitOnly        bool           `json:"gitOnly,omitempty"`
@@ -74,6 +76,9 @@ type Manifest struct {
 var validID = regexp.MustCompile("^[a-z][a-z0-9-]{0,63}$")
 
 func (m Manifest) Validate() error {
+	if m.Category != "" && !slices.ContainsFunc(Categories, func(c Category) bool { return c.ID == m.Category }) {
+		return errors.New("未知插件分类：" + m.Category)
+	}
 	if !validID.MatchString(m.ID) || strings.TrimSpace(m.Name) == "" {
 		return errors.New("插件 ID 或名称无效")
 	}

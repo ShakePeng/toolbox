@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 	"toolbox/internal/store"
@@ -17,7 +18,7 @@ func TestPluginStore(t *testing.T) {
 		a := newTestApp()
 		a.settings.LightTheme = light
 		diff := sdk.Manifest{ID: "file-diff", Name: "文件对比", Keyword: "diff", APIVersion: 1}
-		example := sdk.Manifest{ID: "example", Name: "插件示例", Keyword: "example", APIVersion: 1}
+		example := sdk.Manifest{ID: "example", Name: "插件示例", Description: "这是一段较长的插件描述，用于检查窄窗口下的截断和右侧操作区对齐", Keyword: "example", APIVersion: 1}
 		fork := sdk.Manifest{ID: "fork", Type: "project", Label: "Fork", Name: "Fork 快速打开", Keyword: "fork", Hotkey: "Alt+Shift+F", APIVersion: 1}
 		a.applyPlugins(t.Context(), []sdk.Manifest{diff, example})
 		a.storePage.catalog.Plugins = []store.Plugin{
@@ -37,32 +38,92 @@ func TestPluginStore(t *testing.T) {
 		if !tt.HasText("文件对比") || !tt.HasText("插件示例") || a.section != "store" {
 			t.Fatal(tt.Texts())
 		}
-		if !tt.HasText("Fork 快速打开") || !tt.HasText("快捷键") {
-			t.Fatal("配置型插件的触发词与快捷键应显示在商店卡片", tt.Texts())
+		if err := tt.Click("Fork 快速打开更多操作"); err != nil {
+			t.Fatal(err)
 		}
+		if menu := tt.Menu(); !slices.Contains(menu, "触发词：fork") || !slices.Contains(menu, "快捷键："+formatHotkey(fork.Hotkey)) || slices.Contains(menu, "卸载") {
+			t.Fatal("未安装插件菜单错误", menu)
+		}
+		tt.CloseMenu()
+		tt.Frame()
 		if rows, n := a.storeItems(&a.storePage); len(rows) != 3 || n != 0 {
 			t.Fatal("重复条目或计数错误")
-		}
-		if os.Getenv("RENDER") != "" {
-			name := "store-dark.png"
-			if light {
-				name = "store-light.png"
-			}
-			f, err := os.Create(".mygo/" + name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
-			f.Close()
 		}
 		a.storePage.installed = map[string]store.State{"example": {Current: a.storePage.catalog.Plugins[1]}}
 		a.applyPlugins(t.Context(), []sdk.Manifest{example})
 		tt.Frame()
-		if !tt.HasText("未安装") {
-			t.Fatal(tt.Texts())
+		snapshot := func(name string) {
+			if os.Getenv("RENDER") == "" {
+				return
+			}
+			theme := "dark"
+			if light {
+				theme = "light"
+			}
+			f, err := os.Create(".mygo/" + name + "-" + theme + ".png")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err = png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
 		}
+		snapshot("store")
+		if tt.HasText("网络工具") || tt.HasText("图片工具") {
+			t.Fatal("空分类应隐藏")
+		}
+		if err := tt.Click("开发工具"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("文件对比") || tt.HasText("Fork 快速打开") {
+			t.Fatal("商店分类结果错误", tt.Texts())
+		}
+		if err := tt.Click("全部"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		a.storePage.ready = true
+		if err := tt.Click("插件示例更多操作"); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(tt.Menu(), "卸载") {
+			t.Fatal("已安装插件缺少卸载入口", tt.Menu())
+		}
+		if err := tt.ChooseMenuItem("卸载"); err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range []string{"卸载", "安装", "更新"} {
+			name := "插件示例"
+			if action == "安装" {
+				name = "文件对比"
+			}
+			if action == "更新" {
+				a.storePage.catalog.Plugins[1].Version = "0.2.0"
+				tt.Frame()
+			}
+			if action != "卸载" {
+				if err := tt.Click(action + name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tt.Frame()
+			if !tt.HasText(action+"「"+name+"」？") || a.storeBusy != "" {
+				t.Fatal("确认前不应执行插件操作", tt.Texts())
+			}
+			if action == "卸载" {
+				snapshot("store-confirm")
+			}
+			if err := tt.Click("取消"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.storeConfirm != nil || a.storeBusy != "" {
+				t.Fatal("取消后应关闭弹窗并保持空闲")
+			}
+		}
+		tt.Frame()
 		if err := tt.Click("已安装"); err != nil {
 			t.Fatal(err)
 		}

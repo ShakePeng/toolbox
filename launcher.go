@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ShakePeng/toolbox-plugins/sdk"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -1116,21 +1117,53 @@ type homeFeature struct {
 	hasSettings             bool
 }
 
+// 分类只显示有匹配项的标签。搜索或卸载使当前分类消失时回到全部。
+func categoryTabs(c *ui.Context, filter *string, counts map[string]int, total int, state string, stateCount int) {
+	if *filter != state && counts[*filter] == 0 {
+		*filter = ""
+	}
+	tab := func(id, label string, count int) {
+		b := ui.Button(c.Key("filter-"+label), fmt.Sprintf("%s  %d", label, count)).Label(label).Height(32).Padding(0, 8).Radius(8).Border(0, ui.Transparent).Background(ui.Transparent).TextColor(colTextSoft)
+		if *filter == id {
+			b.Background(colAccentSoft).TextColor(colAccentStr).Bold()
+		}
+		if b.Clicked() {
+			*filter = id
+		}
+	}
+	tab("", "全部", total)
+	for _, category := range sdk.Categories {
+		if n := counts[category.ID]; n > 0 {
+			tab(category.ID, category.Name, n)
+		}
+	}
+	tab(state, state, stateCount)
+}
+
 func (a *app) homeFeaturesGroup(c *ui.Context) {
-	groups := []struct {
-		name  string
-		items []homeFeature
-	}{
-		{"效率工具", []homeFeature{
-			{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
-			{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
-			{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
-		}},
-		{"搜索", []homeFeature{
-			{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
-			{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
-		}},
-		{"开发工具", []homeFeature{}},
+	query := strings.ToLower(strings.TrimSpace(a.featureQuery))
+	groups := make(map[string][]homeFeature)
+	counts := make(map[string]int)
+	total, enabled := 0, 0
+	add := func(category string, f homeFeature) {
+		if query != "" && !strings.Contains(strings.ToLower(f.title+" "+a.homeFeatureTrigger(f)), query) {
+			return
+		}
+		groups[category] = append(groups[category], f)
+		counts[category]++
+		total++
+		if a.homeFeatureOn(f) {
+			enabled++
+		}
+	}
+	for _, f := range []homeFeature{
+		{id: "translate", title: "划词翻译", desc: "翻译选中文字或剪贴板内容", on: &a.settings.TranslationEnabled, hasSettings: true},
+		{id: "screenshot", title: "截图标注", desc: "框选屏幕，标注、复制或贴图", on: &a.settings.ScreenshotEnabled, hasSettings: true},
+		{id: "image-compress", title: "图片压缩", desc: "本地或 TinyPNG 批量压缩", on: &a.settings.ImageCompress.Enabled, hasSettings: true},
+	} {
+		if p := a.plugins[f.id]; p != nil {
+			add(p.manifest.CategoryID(), f)
+		}
 	}
 	for _, id := range []string{"web-search", "vscode", "trae", "fork"} {
 		p := a.configPlugin(id)
@@ -1140,67 +1173,35 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 		f := homeFeature{id: id, title: p.manifest.Name, desc: p.manifest.Description, on: a.pluginSwitch(id), hasSettings: true}
 		if id == "web-search" {
 			f.id = "websearch"
-			groups[1].items = append([]homeFeature{f}, groups[1].items...)
-		} else {
-			groups[2].items = append(groups[2].items, f)
 		}
+		add(p.manifest.CategoryID(), f)
 	}
-	if len(groups[2].items) == 0 {
-		groups = groups[:2]
+	for _, f := range []homeFeature{
+		{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
+		{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
+	} {
+		add(sdk.CategorySearch, f)
 	}
 	for _, cmd := range a.pluginCommands {
-		groups[0].items = append(groups[0].items, homeFeature{id: string(cmd.ID), title: cmd.Title, desc: cmd.Desc, plugin: strings.TrimPrefix(string(cmd.ID), "plugin-"), hasSettings: true})
+		id := strings.TrimPrefix(string(cmd.ID), "plugin-")
+		if p := a.plugins[id]; p != nil {
+			add(p.manifest.CategoryID(), homeFeature{id: string(cmd.ID), title: cmd.Title, desc: cmd.Desc, plugin: id, hasSettings: true})
+		}
 	}
-	query := strings.ToLower(strings.TrimSpace(a.featureQuery))
-	total, enabled := 0, 0
-	for i, group := range groups {
-		matches := group.items[:0]
-		for _, f := range group.items {
-			if (f.id == "translate" || f.id == "image-compress" || f.id == "screenshot") && a.plugins[f.id] == nil {
-				continue
-			}
-			if query != "" && !strings.Contains(strings.ToLower(f.title+" "+a.homeFeatureTrigger(f)), query) {
-				continue
-			}
-			total++
-			if a.homeFeatureOn(f) {
-				enabled++
-			}
-			matches = append(matches, f)
-		}
-		groups[i].items = matches
-	}
-	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-		tab := func(name string, count int) {
-			label := name
-			if label == "" {
-				label = "全部"
-			}
-			b := ui.Button(c.Key("filter-"+label), fmt.Sprintf("%s  %d", label, count)).Label(label).Height(32).Padding(0, 8).Radius(8).Border(0, ui.Transparent).Background(ui.Transparent).TextColor(colTextSoft)
-			if a.featureFilter == name {
-				b.Background(colAccentSoft).TextColor(colAccentStr).Bold()
-			}
-			if b.Clicked() {
-				a.featureFilter = name
-			}
-		}
-		tab("", total)
-		for _, group := range groups {
-			tab(group.name, len(group.items))
-		}
-		tab("已启用", enabled)
+	ui.Row(c).Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
+		categoryTabs(c, &a.featureFilter, counts, total, "已启用", enabled)
 		ui.Spacer(c)
 		ui.TextInput(c.Key("feature-search"), &a.featureQuery).Label("搜索功能").Placeholder("搜索功能或触发词").Width(190).Height(34)
 	})
 	found := false
-	for _, group := range groups {
-		if a.featureFilter != "" && a.featureFilter != "已启用" && a.featureFilter != group.name {
+	for _, group := range sdk.Categories {
+		if a.featureFilter != "" && a.featureFilter != "已启用" && a.featureFilter != group.ID {
 			continue
 		}
-		matches := group.items
+		matches := groups[group.ID]
 		if a.featureFilter == "已启用" {
 			matches = matches[:0]
-			for _, f := range group.items {
+			for _, f := range groups[group.ID] {
 				if a.homeFeatureOn(f) {
 					matches = append(matches, f)
 				}
@@ -1210,16 +1211,16 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 			continue
 		}
 		found = true
-		ui.Column(c.Key("group-" + group.name)).Gap(5).Children(func() {
-			collapsed := query == "" && a.featureCollapsed[group.name]
-			header := ui.Button(c.Key("fold-"+group.name), "").Label("折叠或展开"+group.name).Height(24).Padding(0, 3).Justify(ui.Start).Border(0, ui.Transparent).Background(ui.Transparent).Disabled(query != "")
+		ui.Column(c.Key("group-" + group.Name)).Gap(5).Children(func() {
+			collapsed := query == "" && a.featureCollapsed[group.Name]
+			header := ui.Button(c.Key("fold-"+group.Name), "").Label("折叠或展开"+group.Name).Height(24).Padding(0, 3).Justify(ui.Start).Border(0, ui.Transparent).Background(ui.Transparent).Disabled(query != "")
 			header.Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 					arrow := ui.Icon(c, icon("chevron-down")).FontSize(14).TextColor(colTextMuted)
 					if collapsed {
 						arrow.Rotate(-90)
 					}
-					ui.Text(c, group.name).FontSize(13).Bold().TextColor(colTextSoft)
+					ui.Text(c, group.Name).FontSize(13).Bold().TextColor(colTextSoft)
 					ui.Text(c, fmt.Sprint(len(matches))).FontSize(11).TextColor(colTextMuted)
 				})
 			})
@@ -1227,7 +1228,7 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 				if a.featureCollapsed == nil {
 					a.featureCollapsed = make(map[string]bool)
 				}
-				a.featureCollapsed[group.name] = !collapsed
+				a.featureCollapsed[group.Name] = !collapsed
 			}
 			if collapsed {
 				return
@@ -1254,7 +1255,7 @@ func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
 		} else {
 			featureIcon(c, f.id)
 		}
-		ui.Text(c, f.title).FontSize(14).Bold().Width(138)
+		ui.Text(c, f.title).FontSize(14).Bold().MaxLines(1)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			if f.status != "" {
 				ui.Text(c, f.status).FontSize(12).TextColor(colTextMuted).MaxLines(2).Tooltip(f.desc)
@@ -1275,17 +1276,7 @@ func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
 		if trigger := a.homeFeatureTrigger(f); trigger != "" {
 			pill(c, trigger, colBgSoft, colTextSoft)
 		}
-		rightWidth := 78
-		if f.plugin != "" {
-			rightWidth = 176
-		}
-		ui.Row(c).Width(float32(rightWidth)).Justify(ui.End).Gap(10).AlignItems(ui.Center).Children(func() {
-			if strings.HasPrefix(f.id, "plugin-") {
-				if secondaryBtn(c, "打开", btnConfirm).Label("打开"+f.title).
-					MinHeight(30).Height(30).Padding(0, 12).Radius(8).FontSize(12).Clicked() {
-					a.openPlugin(a.plugins[strings.TrimPrefix(f.id, "plugin-")], nil)
-				}
-			}
+		ui.Row(c).Shrink(0).Gap(10).AlignItems(ui.Center).Children(func() {
 			if f.hasSettings {
 				gear := ui.Button(c.Key("home-gear-"+f.id), "").Label(f.title+"设置").Tooltip("设置").
 					Size(30, 30).Padding(0).Radius(8).Background(colBgSoft).Border(1, colLine)

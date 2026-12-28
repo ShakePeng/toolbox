@@ -17,7 +17,7 @@ func TestHomeFeatureRows(t *testing.T) {
 		tt := ui.NewTester(a.view, w, 1200)
 		tt.Frame()
 		var prev ui.Rect
-		for _, title := range []string{"划词翻译", "截图标注", "图片压缩", "AI 快问", "文件对比", "网页搜索", "应用搜索", "文件搜索", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开"} {
+		for _, title := range []string{"划词翻译", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开", "文件对比", "网页搜索", "应用搜索", "文件搜索", "AI 快问", "截图标注", "图片压缩"} {
 			r, ok := tt.Find(title)
 			if !ok || prev.W > 0 && (prev.X != r.X || r.Y <= prev.Y+prev.H) {
 				t.Fatalf("%d 窗口功能行错位 %s %v", w, title, r)
@@ -36,11 +36,11 @@ func TestHomeFeatureRows(t *testing.T) {
 			t.Fatal("不应显示已关闭功能")
 		}
 		click("开发工具")
-		if tt.HasText("文件对比") || !tt.HasText("Fork 快速打开") {
+		if !tt.HasText("文件对比") || tt.HasText("Fork 快速打开") {
 			t.Fatal("分类筛选失败")
 		}
 		click("全部")
-		click("折叠或展开开发工具")
+		click("折叠或展开效率工具")
 		if tt.HasText("Fork 快速打开") {
 			t.Fatal("折叠失败")
 		}

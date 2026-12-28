@@ -19,7 +19,8 @@ type app struct {
 	storePage      storeView
 	localStorePage storeView
 	// storeBusy 是全局插件操作锁（安装/卸载/旧版恢复），值为插件 ID 或 upgradeBusy。
-	storeBusy string
+	storeBusy    string
+	storeConfirm *pluginConfirmation
 	// devManifests 是 dev-plugins 热重载监听到的插件，优先级最高。
 	devManifests   []sdk.Manifest
 	devWatchStop   context.CancelFunc
@@ -236,6 +237,7 @@ func (a *app) view(c *ui.Context) {
 			a.aiSupplierModal(c)
 			a.configModalView(c)
 			a.logModal(c)
+			a.storeConfirmModal(c)
 		})
 	})
 }
