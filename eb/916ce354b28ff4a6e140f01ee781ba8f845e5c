@@ -1,0 +1,67 @@
+AGENTS.md
+  s_d65411b377ceae::t_a37bfeb408b0e3 15
+CHANGELOG.md
+  s_d65411b377ceae::t_2dc33f237ba481 3-8
+app.go
+  s_d65411b377ceae::t_08b00c579ef012 11
+go.mod
+  s_d65411b377ceae::t_0d648668b38047 8,24
+internal/plugin/dev.go
+  s_d65411b377ceae::t_9d45b17a1be8a2 13
+internal/plugin/dev_test.go
+  s_d65411b377ceae::t_a14197d7f1bb23 5
+internal/plugin/process.go
+  s_d65411b377ceae::t_667a45973069b3 19
+internal/plugin/process_test.go
+  s_d65411b377ceae::t_ce61b629f61c6e 11
+internal/plugin/testdata/trace/main.go
+  s_d65411b377ceae::t_59dd5984163473 7
+internal/store/catalog.go
+  s_d65411b377ceae::t_1bbf4a65396fd7 12
+internal/store/install.go
+  s_d65411b377ceae::t_39f9e23b1443b9 22
+internal/store/install_test.go
+  s_d65411b377ceae::t_660ecf37b5fb67 10
+launcher.go
+  s_d65411b377ceae::t_982a49d4ad8d09 11
+launcher_projects.go
+  s_d65411b377ceae::t_e16596921b4f55 5
+log_diagnostics.go
+  s_d65411b377ceae::t_9681ce9f5f505b 14
+log_store.go
+  s_d65411b377ceae::t_1f16066cc107e8 17
+log_store_test.go
+  s_d65411b377ceae::t_ce69d2160b3465 16
+modules.go
+  s_d65411b377ceae::t_5ee38623c17cb7 7
+native_tools.go
+  s_d65411b377ceae::t_bafb997b4438dd 6
+plugins.go
+  s_d65411b377ceae::t_57280c7e9b34a8 14
+plugins_test.go
+  s_d65411b377ceae::t_2b5e7402391148 10
+sdk/README.md
+  s_d65411b377ceae::t_57d4c81f021e54 3-9
+sdk/go.mod
+  s_d65411b377ceae::t_db1064fead6534 1
+store.go
+  s_d65411b377ceae::t_83f80ee7daed56 7
+store_test.go
+  s_d65411b377ceae::t_ea234e8aefb9aa 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "eb916ce354b28ff4a6e140f01ee781ba8f845e5c",
+  "prompts": {},
+  "sessions": {
+    "s_d65411b377ceae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a1-d056-7623-a341-fee2143954dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
