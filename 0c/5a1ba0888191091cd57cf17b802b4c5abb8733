@@ -1,0 +1,21 @@
+sdk/AGENTS.md
+  s_d65411b377ceae::t_82f6c2999bb06b 1-115
+sdk/README.md
+  s_d65411b377ceae::t_82f6c2999bb06b 5-8,11,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "0c5a1ba0888191091cd57cf17b802b4c5abb8733",
+  "prompts": {},
+  "sessions": {
+    "s_d65411b377ceae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a1-d056-7623-a341-fee2143954dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
