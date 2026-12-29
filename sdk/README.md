@@ -2,13 +2,17 @@
 
 原生插件是独立的可执行文件，通过标准输入输出与宿主通信。SDK 在 [toolbox/sdk](https://github.com/ShakePeng/toolbox/tree/main/sdk) 维护，在宿主仓库以 `sdk/vX.Y.Z` 标签发布。宿主通过 `go.mod` 的 `replace` 指向 `./sdk`，插件仓库通过 `go.work` 的 `replace` 引用本地 SDK。
 
+## 使用 AI 开发
+
+在 Toolbox 的「自定义插件 → 开发指南」点击「复制 AI 提示词」，粘贴到编程助手并补充需求。也可在安装 SDK 后执行 `go list -m -f '{{.Dir}}' github.com/ShakePeng/toolbox/sdk`，让助手读取输出目录下的 [AGENTS.md](AGENTS.md)。仅安装依赖不会自动加载这份指南。
+
 ## 自定义插件 ZIP
 
-在空目录创建模块。以下示例使用 SDK v0.1.1。联调本地源码可用 `go mod edit -replace=github.com/ShakePeng/toolbox/sdk=../toolbox/sdk`，路径按实际目录调整。
+在空目录创建模块。以下示例使用 SDK v0.1.2。联调本地源码可用 `go mod edit -replace=github.com/ShakePeng/toolbox/sdk=../toolbox/sdk`，路径按实际目录调整。
 
 ```bash
 go mod init demo
-go get github.com/ShakePeng/toolbox/sdk@v0.1.1
+go get github.com/ShakePeng/toolbox/sdk@v0.1.2
 ```
 
 将下面内容保存为 main.go。首次调用时写入运行日志，返回空回复表示命令完成。窗口插件应在 status 时填写 Visible 和 Busy，以免使用中被替换。
