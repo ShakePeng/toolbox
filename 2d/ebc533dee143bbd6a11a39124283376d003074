@@ -1,0 +1,39 @@
+AGENTS.md
+  s_7c2c94704c625d::t_d819796af9adab 175,180
+README.md
+  s_7c2c94704c625d::t_e70f2a158b423a 89
+internal/store/catalog.go
+  s_7c2c94704c625d::t_9958cbf928bcb0 34-37,45-46,66
+internal/store/install_test.go
+  s_7c2c94704c625d::t_cb2979ab0e184f 153-163
+launcher.go
+  s_7c2c94704c625d::t_1f6b72a760bc13 1126,1171,1267,1269
+sdk/README.md
+  s_7c2c94704c625d::t_2fb37a5bab77ee 54-57
+sdk/manifest.go
+  s_7c2c94704c625d::t_16f56045e7db57 4-5,22,32-45
+sdk/permissions.json
+  s_7c2c94704c625d::t_2baa847cb9d2e3 1-36
+sdk/protocol_test.go
+  s_7c2c94704c625d::t_747fa16663acba 45-56,66,82
+store.go
+  s_7c2c94704c625d::t_e002494035bdf3 199-215,464,645
+store_test.go
+  s_7c2c94704c625d::t_34c2ca0ec2ac48 114-115,198,213-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "2debc533dee143bbd6a11a39124283376d003074",
+  "prompts": {},
+  "sessions": {
+    "s_7c2c94704c625d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfba-aeb7-76b3-a335-53b95b9e1bcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
