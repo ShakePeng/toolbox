@@ -2,15 +2,80 @@
 
 原生插件是独立的可执行文件，通过标准输入输出与宿主通信。SDK 在 [toolbox/sdk](https://github.com/ShakePeng/toolbox/tree/main/sdk) 维护，在宿主仓库以 `sdk/vX.Y.Z` 标签发布。宿主通过 `go.mod` 的 `replace` 指向 `./sdk`，插件仓库通过 `go.work` 的 `replace` 引用本地 SDK。
 
-外部作者在插件模块目录执行以下命令。
+## 自定义插件 ZIP
+
+在空目录创建模块。以下示例使用 SDK v0.1.1。联调本地源码可用 `go mod edit -replace=github.com/ShakePeng/toolbox/sdk=../toolbox/sdk`，路径按实际目录调整。
 
 ```bash
+go mod init demo
 go get github.com/ShakePeng/toolbox/sdk@v0.1.1
 ```
 
+将下面内容保存为 main.go。首次调用时写入运行日志，返回空回复表示命令完成。窗口插件应在 status 时填写 Visible 和 Busy，以免使用中被替换。
+
+```go
+package main
+
+import (
+    "log"
+    "os"
+
+    "github.com/ShakePeng/toolbox/sdk"
+)
+
+func main() {
+    err := sdk.Serve(os.Stdin, os.Stdout, func(c sdk.Command) sdk.Reply {
+        if c.Action == "open" {
+            c.Logger().Info("示例插件已运行")
+        }
+        return sdk.Reply{}
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+```
+
+将 manifest.json 放在 ZIP 根目录。独立包沿用下方原生清单字段，额外要求 version、platform 和 entry，可选 minHostVersion。两个版本字段均为三段数字。原始 ID 最长 64 个字符，宿主自动加 custom- 前缀。不要在清单里添加此前缀。配置型插件只适用于官方渠道。
+
+```json
+{
+  "id": "demo",
+  "name": "插件示例",
+  "author": "示例作者",
+  "description": "在运行日志中写入一条消息",
+  "keyword": "demo",
+  "category": "other",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "platform": "darwin-arm64",
+  "entry": "Demo.app/Contents/MacOS/Demo",
+  "permissions": []
+}
+```
+
+macOS Apple Silicon 运行以下命令。打包前移走旧 ZIP。
+
+```bash
+mkdir -p Demo.app/Contents/MacOS
+go build -o Demo.app/Contents/MacOS/Demo .
+zip -r demo.zip manifest.json Demo.app
+```
+
+Windows x64 将 platform 改为 windows-amd64，将 entry 改为 demo.exe，在 PowerShell 运行以下命令。
+
+```powershell
+go build -ldflags="-H windowsgui" -o demo.exe .
+Compress-Archive -Path manifest.json,demo.exe -DestinationPath demo.zip -Force
+```
+
+打开「自定义插件」导入 demo.zip，在启动器运行 demo，检查运行日志中的 custom-demo。宿主只在用户调用时启动程序。升级、同版重装和降级均需手动导入。安装后运行失败时可重新导入旧 ZIP。
+
+包最多 128 MiB，解压总量不超过 512 MiB，最多 4096 项，清单最多 256 KiB。使用包内相对路径和正斜杠，禁止链接、重复路径和越界访问。宿主检查入口平台、协议版本和权限声明，不验证作者身份，不提供系统级沙箱。安装前请确认来源可信。
+
 ## 协议
 
-`APIVersion = 1`。插件启动后先写出协议版本号完成握手，随后逐条读取宿主发来的 `Command`，写出 `Reply`。标准输出只传协议消息，日志一律写标准错误；启动失败或协议不符时宿主会回退到内置功能或提示插件不可用。
+`APIVersion = 1`。插件启动后先写出协议版本号完成握手，随后逐条读取宿主发来的 `Command`，写出 `Reply`。标准输出只传协议消息，日志一律写标准错误；启动失败或协议不符时宿主提示插件不可用。
 
 ```go
 type Command struct {
