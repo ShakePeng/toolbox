@@ -4,7 +4,7 @@
 
 ## 使用 AI 开发
 
-在 Toolbox 的「自定义插件 → 开发指南」点击「复制 AI 提示词」，粘贴到编程助手并补充需求。也可在安装 SDK 后执行 `go list -m -f '{{.Dir}}' github.com/ShakePeng/toolbox/sdk`，让助手读取输出目录下的 [AGENTS.md](AGENTS.md)。仅安装依赖不会自动加载这份指南。
+在 Toolbox 的「自定义插件」页面点击「复制 AI 提示词」，粘贴到编程助手并补充需求。也可在安装 SDK 后执行 `go list -m -f '{{.Dir}}' github.com/ShakePeng/toolbox/sdk`，让助手读取输出目录下的 [AGENTS.md](AGENTS.md)。仅安装依赖不会自动加载这份指南。
 
 ## 自定义插件 ZIP
 

@@ -28,10 +28,8 @@ type Manager struct {
 	Local               bool
 }
 
-var versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
-
 func Newer(next, old string) bool {
-	if !versionPattern.MatchString(next) || !versionPattern.MatchString(old) {
+	if !sdk.ValidPackageVersion(next) || !sdk.ValidPackageVersion(old) {
 		return false
 	}
 	a, b := strings.Split(next, "."), strings.Split(old, ".")
@@ -47,10 +45,10 @@ func Newer(next, old string) bool {
 
 // 插件索引不做签名校验，只校验清单、版本、宿主版本和平台产物。
 func (m Manager) Verify(p Plugin) error {
-	if !versionPattern.MatchString(p.Version) || p.Entry != "" {
+	if !sdk.ValidPackageVersion(p.Version) || p.Entry != "" {
 		return errors.New("插件版本或入口无效")
 	}
-	if p.MinHost != "" && (!versionPattern.MatchString(p.MinHost) || !versionPattern.MatchString(m.Host) || Newer(p.MinHost, m.Host)) {
+	if p.MinHost != "" && (!sdk.ValidPackageVersion(p.MinHost) || !sdk.ValidPackageVersion(m.Host) || Newer(p.MinHost, m.Host)) {
 		return errors.New("请先更新 Toolbox")
 	}
 	a, ok := p.Assets[m.Platform]
@@ -96,6 +94,10 @@ func (m Manager) source(ctx context.Context, p Plugin) (io.ReadCloser, error) {
 }
 
 func unpack(path, dir string) error {
+	return extractZip(path, dir, false)
+}
+
+func extractZip(path, dir string, custom bool) error {
 	z, err := zip.OpenReader(path)
 	if err != nil {
 		return err
@@ -110,7 +112,21 @@ func unpack(path, dir string) error {
 	if len(z.File) > 4096 {
 		return errors.New("插件文件过多")
 	}
+	seen := make(map[string]bool)
 	for _, f := range z.File {
+		if custom {
+			key := strings.ToLower(strings.TrimSuffix(f.Name, "/"))
+			if seen[key] {
+				return errors.New("ZIP 中存在重复路径")
+			}
+			seen[key] = true
+			if strings.HasSuffix(f.Name, "/") && fs.ValidPath(key) && key != "." && !strings.ContainsAny(key, "\\:") && f.UncompressedSize64 == 0 && f.Mode()&os.ModeSymlink == 0 {
+				continue
+			}
+			if key == "manifest.json" && f.UncompressedSize64 > 256<<10 {
+				return errors.New("插件清单超过 256 KiB")
+			}
+		}
 		if !fs.ValidPath(f.Name) || !f.Mode().IsRegular() || strings.ContainsAny(f.Name, "\\:") || f.UncompressedSize64 > uint64(remaining) {
 			return errors.New("插件包文件不合法")
 		}

@@ -17,6 +17,7 @@ import (
 // app 是整个界面的状态。字段都在主线程读写：view 与各种回调。
 type app struct {
 	logs           *logStore
+	custom         customPage
 	storePage      storeView
 	localStorePage storeView
 	// storeBusy 是全局插件操作锁（安装/卸载/旧版恢复），值为插件 ID 或 upgradeBusy。
@@ -239,6 +240,7 @@ func (a *app) view(c *ui.Context) {
 			a.configModalView(c)
 
 			a.storeConfirmModal(c)
+			a.customModal(c)
 		})
 	})
 }
@@ -384,6 +386,8 @@ func (a *app) content(c *ui.Context) {
 						a.storeSection(c, &a.storePage)
 					case "local-store":
 						a.storeSection(c, &a.localStorePage)
+					case "custom":
+						a.customSection(c)
 					case "commands":
 						a.homeCommandsSection(c)
 					case "ai":
@@ -774,6 +778,7 @@ func (a *app) visibleSections() []sectionItem {
 		items = append(items, sectionItem{"local-store", "本地插件", "folder"})
 	}
 	items = append(items,
+		sectionItem{"custom", "自定义插件", "folder"},
 		sectionItem{"commands", "内置命令", "code"},
 		sectionItem{"ai", "AI供应商", "provider"},
 		sectionItem{"logs", "运行日志", "file"},
@@ -990,6 +995,11 @@ func (a *app) registerHotkeys() {
 			continue
 		}
 		pluginID := id
+		if a.isCustom(id) {
+			if _, conflict := a.findHotkeyConflict("plugin-" + id); conflict {
+				continue
+			}
+		}
 		register("plugin-"+id, a.pluginEnabled(id), a.pluginHotkey(id), func() { a.triggerPlugin(pluginID) })
 	}
 	// 卸载或热重载后，已不存在的插件槽位要注销掉。

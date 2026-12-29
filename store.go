@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/ShakePeng/toolbox/sdk"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -82,12 +83,15 @@ func (a *app) initStore() {
 	// 线上商店在开发版也允许联网下载；本地商店只读本机候选包。
 	online := store.Manager{Dir: filepath.Join(base, "store"), Host: host, Platform: storePlatform}
 	local := store.Manager{Dir: filepath.Join(base, "local-store"), Host: host, Platform: storePlatform, Local: true}
+	custom := store.Manager{Dir: filepath.Join(base, "custom-plugins"), Host: host, Platform: storePlatform}
+	a.custom.manager = custom
 	a.storePage.manager = online
 	a.storePage.local = false
 	a.localStorePage.manager = local
 	a.localStorePage.local = true
 	localDebug := devMode && a.settings.LocalDebug
 	go func() {
+		packages, customErr := custom.LoadCustom()
 		states, err := online.Load()
 		if err != nil {
 			log.Printf("恢复商店插件：%v", err)
@@ -101,6 +105,10 @@ func (a *app) initStore() {
 		a.win.Update(func() {
 			if a.quitting {
 				return
+			}
+			a.custom.items = packages
+			if customErr != nil {
+				a.custom.message = customErr.Error()
 			}
 			a.storePage.installed = states
 			a.storePage.ready = true
@@ -164,6 +172,11 @@ func (a *app) syncPlugins() {
 		}
 	}
 	slices.SortStableFunc(list[devCount:], func(a, b sdk.Manifest) int { return strings.Compare(a.ID, b.ID) })
+	for _, id := range slices.Sorted(maps.Keys(a.custom.items)) {
+		if !seen[id] {
+			list = append(list, a.custom.items[id].Runtime())
+		}
+	}
 	a.applyPlugins(a.storePage.ctx, list)
 }
 

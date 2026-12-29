@@ -22,6 +22,7 @@ type devPlugin struct {
 	ctx      context.Context
 	stop     context.CancelFunc
 	lastArgs []string
+	pending  int
 	icon     *ui.SVG
 }
 
@@ -84,7 +85,10 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 	changed := false
 	for _, m := range list {
 		keyword := pluginKeywordFor(a.settings, m)
-		conflict := a.imageCompressCommandConflict(keyword) != "" || strings.EqualFold(keyword, a.imageCompressCommand()) || a.isBuiltinCommand(m.Name)
+		custom := a.custom.items[m.ID]
+		isCustom := custom.Dir != "" && m.Entry == custom.Runtime().Entry
+		// 自定义插件允许同名，冲突时只注册用户选择的触发词。
+		conflict := a.imageCompressCommandConflict(keyword) != "" || strings.EqualFold(keyword, a.imageCompressCommand()) || !isCustom && a.isBuiltinCommand(m.Name)
 		if a.plugins[m.ID] != nil || (m.Type == "" && !nativeTool(m.ID) && conflict) {
 			log.Printf("开发插件 %s 标识或触发词冲突", m.ID)
 			continue
@@ -107,8 +111,12 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 		if m.Type != "" || nativeTool(m.ID) {
 			continue
 		}
+		names := []string{keyword, strings.ReplaceAll(m.Name, " ", "")}
+		if isCustom && (a.imageCompressCommandConflict(names[1]) != "" || strings.EqualFold(names[1], a.imageCompressCommand())) {
+			names = names[:1]
+		}
 		a.pluginCommands = append(a.pluginCommands, builtinCommand{
-			ID: builtinCommandID("plugin-" + m.ID), AcceptsText: m.AcceptsText, Names: []string{keyword, strings.ReplaceAll(m.Name, " ", "")}, Title: m.Name, Desc: m.Description, Icon: "launcher", Tool: "plugin-" + m.ID,
+			ID: builtinCommandID("plugin-" + m.ID), AcceptsText: m.AcceptsText, Names: names, Title: m.Name, Desc: m.Description, Icon: "launcher", Tool: "plugin-" + m.ID,
 			Run: func(s *launcherSession, arg string) error {
 				if p.manifest.SelectionCount > 0 && s.summonedFromFileManager {
 					a.openSelectionPlugin(p, s.fileManagerWindow)
@@ -125,7 +133,7 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 			running := prev.process.Running()
 			prev.stop()
 			go prev.process.Close()
-			if next != nil && running && !nativeTool(id) {
+			if next != nil && running && !nativeTool(id) && a.custom.items[id].Dir == "" {
 				a.openPlugin(next, prev.lastArgs)
 			}
 		}
@@ -199,16 +207,32 @@ func (a *app) openPlugin(p *devPlugin, args []string) {
 }
 
 func (a *app) callPlugin(p *devPlugin, cmd sdk.Command) {
+	if a.storeBusy == p.manifest.ID && a.isCustom(p.manifest.ID) {
+		return
+	}
+	p.pending++
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 		defer cancel()
-		if _, err := p.process.Call(ctx, cmd); err != nil && p.ctx.Err() == nil {
-			a.win.Update(func() {
-				if a.plugins[p.manifest.ID] == p {
-					a.notify(p.manifest.Name + "调用失败")
+		_, err := p.process.Call(ctx, cmd)
+		a.win.Update(func() {
+			p.pending--
+			if a.plugins[p.manifest.ID] != p || p.ctx.Err() != nil {
+				return
+			}
+			if a.isCustom(p.manifest.ID) {
+				delete(a.custom.failures, p.manifest.ID)
+				if err != nil {
+					if a.custom.failures == nil {
+						a.custom.failures = map[string]string{}
+					}
+					a.custom.failures[p.manifest.ID] = err.Error()
+					a.notify(p.manifest.Name + " 调用失败：" + err.Error())
 				}
-			})
-		}
+			} else if err != nil {
+				a.notify(p.manifest.Name + "调用失败")
+			}
+		})
 	}()
 }
 

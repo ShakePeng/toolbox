@@ -96,7 +96,7 @@ V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包
 - 控件几何在输入回调里通过 `handle.Bounds(c)` 读，不要捕获元素再查询。
 - `ui.Cmd` 在 macOS 是 Command，在 Windows/Linux 等于 Ctrl；`hotkey.go` 里专门避免非 macOS 输出 `Cmd`，否则会被解析成 Win 键导致注册失败。
 
-主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 只取 `overview | store | commands | ai | settings`，`visibleSections` 返回五项（功能中心、插件商店、内置命令、AI供应商、设置）；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
+主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 由 `visibleSections` 提供，包含功能中心、插件商店（本地调试时为本地插件）、自定义插件、内置命令、AI供应商、运行日志和设置；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
 
 功能中心（`overviewSection`）依次展示标题、启动器快捷键与打开按钮（`launcherHero`）、首次引导（`welcomeCard`）、九张功能卡片（`homeFeaturesGroup`）和可折叠的内置命令（`homeCommandsSection`）。
 
@@ -175,7 +175,7 @@ V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包
 - 权限只在清单声明：`sdk/permissions.json` 的 34 项，配置型插件不能声明。宿主不校验签名，使用字典内权限不需要宿主改代码，但不得放宽或接受未知权限。
 - 宿主没有系统级沙箱，插件是独立进程但以当前用户身份运行。宿主不做插件签名校验（个人自用，只从官方索引和官方 Release 地址下载），权限的约束力只来自安装前展示和打包检查，文档和界面里不得把它描述成系统级隔离。
 - `internal/plugin/process.go` 的 `allowEnv` 是插件进程唯一的环境来源，不要为了调试把宿主环境整体透传；插件不能依赖宿主进程的代理或令牌变量。
-- 第三方插件保持关闭。`internal/store` 的 `Verify` 只校验清单、版本、宿主版本、平台和包完整性，不是来源证明，不要把它当成安全校验。
+- 第三方插件仅允许用户通过「自定义插件」手动导入，不接入官方商店。`internal/store` 的 `Verify` 只校验清单、版本、宿主版本、平台和包完整性，不是来源证明，不要把它当成安全校验。
 - 正式 `store/index.json` 由插件仓库本地发布脚本或手动工作流通过 `scripts/release_index.py` 合并写入，不要手工覆盖已发布版本。
 - 插件改动同步记录在插件仓库 `plugins/<id>/CHANGELOG.md` 的 `## [Unreleased]` 下，共用 SDK、打包与发布工具变更写入插件仓库根日志。发布时自动归档版本和日期，GitHub Release 与商店共享本版说明。商店只在更新弹窗读取索引字段 `releaseNotes`，兼容无此字段的旧索引，不要写入 SDK 清单。
 - SDK 文档在 `sdk/README.md`，打包检查在插件仓库 `scripts/check_permissions.py`。调整权限字典时同步修改两处和插件仓库阶段 8 的表格。
@@ -199,6 +199,13 @@ V3 以本节为准。宿主在 `native_tools.go` 转发调用。三个保留 ID 
 - AI 快问的窗口、第三方网页导航与生命周期在插件仓库 `plugins/ai-chat` 中维护。接受文本参数的原生命令用 `acceptsText` 声明，要求完整触发词，提示补尾随空格。维持原行为，不自动向网页提交文字。
 - 配置插件使用 `type: search` 或 `type: project`，只分发 manifest.json，不执行清单内容。只有已安装且已启用的源才参与匹配和探测。配置继续使用现有 Settings，卸载不能清除用户的目录、搜索引擎、开关和自定义触发词。
 - 变更来源后刷新启动器、失效项目扫描和异步命令探测。Fork 限 Git 仓库，VS Code 与 Trae 允许普通项目。宿主的三个系统适配器仍负责各平台 CLI 路径、快捷命令及启动逻辑。
+
+### 自定义插件
+
+- 侧栏 `custom` 对所有用户可见。自定义插件与官方商店、开发模式本地商店和目录监听独立。使用数据目录 `custom-plugins` 和独立的安装记录，不参与官方更新或旧版迁移。
+- 单平台原生 ZIP 遵循 `sdk.PackageManifest`，原始 ID 保留在清单中，宿主注册时加 `custom-` 前缀。优先保留已有来源的标识，禁止通过自定义插件调用官方专用分发。
+- `internal/store/custom.go` 仅提交已检查的本地副本，替换前检查任务状态，通过 active.json 切换。首次安装默认启用，导入与恢复不执行程序。升级、重装、降级后保留配置，启动失败由用户重新导入旧包。
+- 变更规范时同步 `sdk/README.md`、`custom_guide.go` 和插件仓库 SDK 副本及示例。官方安装限制不变。
 
 ### V3 本地插件
 
