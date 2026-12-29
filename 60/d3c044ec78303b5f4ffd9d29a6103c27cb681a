@@ -1,0 +1,37 @@
+CHANGELOG.md
+  s_7c2c94704c625d::t_d26ed07250a863 3,5,8,10-14
+  s_7c2c94704c625d::t_6eab8813ad8adf 7,9
+plugins_test.go
+  s_7c2c94704c625d::t_2dab9c8929f912 193
+modules.go
+  s_7c2c94704c625d::t_d26ed07250a863 25
+README.md
+  s_7c2c94704c625d::t_d26ed07250a863 82,84-85
+store_test.go
+  s_7c2c94704c625d::t_6eab8813ad8adf 549-559
+  s_7c2c94704c625d::t_2dab9c8929f912 262,438,527,560,564-568
+scripts/dev.sh
+  s_7c2c94704c625d::t_d26ed07250a863 6
+mygo.json
+  s_7c2c94704c625d::t_d26ed07250a863 2-4
+store.go
+  s_7c2c94704c625d::t_2dab9c8929f912 148-149,166
+.gitignore
+  s_7c2c94704c625d::t_d26ed07250a863 14-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "60d3c044ec78303b5f4ffd9d29a6103c27cb681a",
+  "prompts": {},
+  "sessions": {
+    "s_7c2c94704c625d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfba-aeb7-76b3-a335-53b95b9e1bcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
