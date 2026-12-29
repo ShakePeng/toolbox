@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 	"github.com/fsnotify/fsnotify"
 )
 

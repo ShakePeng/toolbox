@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 )
 
 const (

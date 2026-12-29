@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 )
 
 type Manager struct {

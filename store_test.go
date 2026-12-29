@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"

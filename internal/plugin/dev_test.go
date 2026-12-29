@@ -2,7 +2,7 @@ package plugin
 
 import (
 	"context"
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 	"os"
 	"path/filepath"
 	"testing"

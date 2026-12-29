@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 )
 
 func main() {

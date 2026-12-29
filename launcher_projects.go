@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 	"log"
 	"os"
 	"path/filepath"

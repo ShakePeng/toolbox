@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 )
 
 // Process 由宿主按需启动。管道上的一次请求必须完整收到回复才能发送下一条。

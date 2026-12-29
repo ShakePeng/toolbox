@@ -1,6 +1,12 @@
 # Toolbox 插件 SDK
 
-原生插件是独立的可执行文件，通过标准输入输出与宿主通信。本目录是独立的 Go Module `github.com/ShakePeng/toolbox-plugins/sdk`，以 `sdk/vX.Y.Z` tag 发布，插件通过 `go get github.com/ShakePeng/toolbox-plugins/sdk@v0.1.0` 引用；在本仓库内开发时用 `go.work` 的 `replace` 指向本地 `sdk/`。
+原生插件是独立的可执行文件，通过标准输入输出与宿主通信。SDK 在 [toolbox/sdk](https://github.com/ShakePeng/toolbox/tree/main/sdk) 维护，在宿主仓库以 `sdk/vX.Y.Z` 标签发布。宿主通过 `go.mod` 的 `replace` 指向 `./sdk`，插件仓库通过 `go.work` 的 `replace` 引用本地 SDK。
+
+外部作者在插件模块目录执行以下命令。
+
+```bash
+go get github.com/ShakePeng/toolbox/sdk@v0.1.1
+```
 
 ## 协议
 

@@ -1,5 +1,11 @@
 # 更新日志
 
+## [Unreleased]
+
+### 优化
+
+- 插件 SDK 统一使用 `github.com/ShakePeng/toolbox/sdk`，本地开发继续通过 `replace` 引用源码。
+
 ## 3.0.0
 
 ### 插件化工具箱

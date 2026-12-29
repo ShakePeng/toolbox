@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 )
 
 func TestDevPluginCommands(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ShakePeng/toolbox-plugins/sdk"
+	"github.com/ShakePeng/toolbox/sdk"
 )
 
 func TestProcessRequiresAbsolutePath(t *testing.T) {

@@ -12,7 +12,7 @@ Toolbox 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生
 - **截图标注**（`plugins/screenshot` 插件提供，宿主只转发调用、不保留内置实现）：冻结整屏 → 框选 → 矩形/椭圆/直线/箭头/画笔/文字/马赛克标注 → 复制、保存 PNG 或贴图。只走独立快捷键 + 托盘入口，不是启动器命令。截图覆盖层、悬停选窗、标注和贴图窗口都在插件仓库的 `plugins/screenshot`。
 - **划词翻译**：在任意应用选中文本，按快捷键读取选区，并发请求百度、Google 和「AI 翻译」（从 AI供应商 里选择模型），在浮窗里并排对照。只走快捷键 + 托盘入口；功能中心另有「翻译剪贴板」按钮走 `translateText`，不读选区。
 
-V3 宿主业务保留在根目录 `main` 包，`internal/plugin` 管理进程和开发目录监听，`sdk/` 为独立 Go Module（`github.com/ShakePeng/toolbox-plugins/sdk`，本地用 replace 指向 `./sdk`），测试需单独执行。界面文案、代码注释、提交信息统一用中文。
+V3 宿主业务保留在根目录 `main` 包，`internal/plugin` 管理进程和开发目录监听，`sdk/` 为独立 Go Module（`github.com/ShakePeng/toolbox/sdk`，本地用 replace 指向 `./sdk`），测试需单独执行。界面文案、代码注释、提交信息统一用中文。
 
 ## 技术栈与依赖
 

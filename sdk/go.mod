@@ -1,3 +1,3 @@
-module github.com/ShakePeng/toolbox-plugins/sdk
+module github.com/ShakePeng/toolbox/sdk
 
 go 1.27.3
