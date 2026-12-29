@@ -22,7 +22,7 @@ import (
 const (
 	// v3Development 是编译期构建身份：开发构建使用独立的开发身份（应用名
 	// Toolbox V3 Dev、不接入更新通道、不迁移 2.x 配置），正式发布构建为 false。
-	v3Development = true
+	v3Development = false
 
 	appSubtitle = "轻巧的桌面工具箱"
 	// releasePageURL 是 GitHub 发布页，“查看 Releases”和更新说明都指向它。

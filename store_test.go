@@ -259,6 +259,7 @@ func TestPluginStore(t *testing.T) {
 }
 
 func TestStoreDiffLifecycle(t *testing.T) {
+	enableTestDevMode(t)
 	if os.Getenv("TOOLBOX_STORE_LIVE") == "" {
 		t.Skip("仅显式运行本机签名包验证")
 	}
@@ -434,6 +435,7 @@ func TestLightAndNativeStorePackages(t *testing.T) {
 
 // 线上商店与本地插件商店的列表、安装状态分离，运行时按 dev > local > store 覆盖。
 func TestLocalStoreSeparation(t *testing.T) {
+	enableTestDevMode(t)
 	dir := t.TempDir()
 	online := store.Manager{Dir: filepath.Join(dir, "store"), Platform: storePlatform, Host: "3.0.0"}
 	local := store.Manager{Dir: filepath.Join(dir, "local-store"), Platform: storePlatform, Host: "3.0.0", Local: true}
@@ -522,6 +524,7 @@ func TestLocalStoreSeparation(t *testing.T) {
 
 // 本地调试开关切换侧栏入口：开启只显示本地插件，关闭只显示插件商店。
 func TestLocalDebugToggle(t *testing.T) {
+	enableTestDevMode(t)
 	a := newTestApp()
 	a.configPath = filepath.Join(t.TempDir(), "config.json")
 	a.section = "store"
@@ -543,11 +546,26 @@ func TestLocalDebugToggle(t *testing.T) {
 	}
 }
 
-// 本地调试开关位于设置页的应用行为卡片中。
-func TestLocalDebugSwitchInSettings(t *testing.T) {
+func TestStoreIgnoresInactiveDevManifests(t *testing.T) {
+	a := newTestApp()
+	a.storePage.ctx = t.Context()
+	a.settings.LocalDebug = false
+	a.devManifests = []sdk.Manifest{{ID: "example"}}
+	a.syncPlugins()
+	if len(a.plugins) != 0 {
+		t.Fatal("关闭本地调试后不应加载残留开发清单")
+	}
+}
+
+func enableTestDevMode(t *testing.T) {
 	old := devMode
 	t.Cleanup(func() { devMode = old })
 	devMode = true
+}
+
+// 本地调试开关位于设置页的应用行为卡片中。
+func TestLocalDebugSwitchInSettings(t *testing.T) {
+	enableTestDevMode(t)
 	a := newTestApp()
 	a.configPath = filepath.Join(t.TempDir(), "config.json")
 	a.section = "settings"

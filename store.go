@@ -145,7 +145,8 @@ func (a *app) syncPlugins() {
 	if devMode && a.settings.LocalDebug {
 		list = slices.Clone(a.devManifests)
 	}
-	seen := make(map[string]bool, len(list))
+	devCount := len(list)
+	seen := make(map[string]bool, devCount)
 	for _, m := range list {
 		seen[m.ID] = true
 	}
@@ -162,7 +163,7 @@ func (a *app) syncPlugins() {
 			list = append(list, view.manager.Manifest(state.Current))
 		}
 	}
-	slices.SortStableFunc(list[len(a.devManifests):], func(a, b sdk.Manifest) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortStableFunc(list[devCount:], func(a, b sdk.Manifest) int { return strings.Compare(a.ID, b.ID) })
 	a.applyPlugins(a.storePage.ctx, list)
 }
 

@@ -3,7 +3,7 @@
 #
 # `mygo dev` 默认用 ad-hoc 签名，且不读取 mygo.json 的 macos.signingIdentity，
 # 每次重建的 cdhash 都不同，开发包的屏幕录制/辅助功能授权会被反复重置。
-# 这里显式传 -sign，开发包（bundle id 固定为 com.example.toolbox.v3.dev）授权
+# 这里显式传 -sign，开发包（bundle id 固定为 com.example.toolbox.dev）授权
 # 一次后，代码重建不再影响授权。
 #
 # 注意：开发包与正式包是两个 TCC 应用（MyGo 固定给 dev 加 .dev 后缀）。

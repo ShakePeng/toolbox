@@ -190,6 +190,7 @@ func TestPluginEnabledToggle(t *testing.T) {
 
 // 插件自带的触发词和快捷键可在功能中心修改，并持久化到宿主配置。
 func TestPluginKeywordAndHotkey(t *testing.T) {
+	enableTestDevMode(t)
 	a := newTestApp()
 	a.configPath = filepath.Join(t.TempDir(), "config.json")
 	a.settings.LocalDebug = true

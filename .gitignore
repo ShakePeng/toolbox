@@ -11,3 +11,6 @@ mygo_windows_*.syso
 /signing/tmp/
 /signing/*.key
 /signing/*.pem
+
+# 从 2.x 升级后保留的本地构建依赖
+/diffui/node_modules/
