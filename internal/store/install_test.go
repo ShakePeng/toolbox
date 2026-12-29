@@ -150,3 +150,14 @@ func TestDownloadLifecycle(t *testing.T) {
 		t.Fatal("未卸载旧版本")
 	}
 }
+
+func TestExtendedPermissionCatalog(t *testing.T) {
+	index := `{"plugins":[],"extendedPlugins":[{"id":"demo","name":"录音","keyword":"record","version":"1.0.0","apiVersion":1,"permissions":["microphone"],"assets":{"darwin-arm64":{"entry":"demo","url":"demo.zip","size":1,"sha256":"` + strings.Repeat("0", 64) + `"}}}]}`
+	catalog, err := Read(strings.NewReader(index))
+	if err != nil || len(catalog.Plugins) != 1 || catalog.Plugins[0].ID != "demo" {
+		t.Fatal("扩展权限插件未加载", err)
+	}
+	if _, err := Read(strings.NewReader(strings.Replace(index, "microphone", "unknownPermission", 1))); err == nil {
+		t.Fatal("扩展列表也必须校验权限")
+	}
+}

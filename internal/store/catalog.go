@@ -31,7 +31,10 @@ type Catalog struct {
 }
 
 func Read(r io.Reader) (Catalog, error) {
-	var catalog Catalog
+	var catalog struct {
+		Catalog
+		Extended []Plugin `json:"extendedPlugins"`
+	}
 	dec := json.NewDecoder(r)
 	if err := dec.Decode(&catalog); err != nil {
 		return Catalog{}, err
@@ -39,6 +42,8 @@ func Read(r io.Reader) (Catalog, error) {
 	if catalog.Plugins == nil || dec.Decode(new(any)) != io.EOF {
 		return Catalog{}, errors.New("插件索引格式错误")
 	}
+	// 旧宿主只读取 plugins，避免新增权限使整份索引失效。
+	catalog.Plugins = append(catalog.Plugins, catalog.Extended...)
 	ids := map[string]bool{}
 	for _, p := range catalog.Plugins {
 		if ids[p.ID] || p.Version == "" || p.Entry != "" || len(p.Assets) == 0 {
@@ -58,7 +63,7 @@ func Read(r io.Reader) (Catalog, error) {
 			}
 		}
 	}
-	return catalog, nil
+	return catalog.Catalog, nil
 }
 
 func (c Catalog) Search(query, platform string) []Plugin {

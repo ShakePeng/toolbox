@@ -196,10 +196,23 @@ func (a *app) storeConfirmModal(c *ui.Context) {
 				ui.Text(c, action+"「"+item.Name+"」？").Grow(1).MinWidth(0).FontSize(18).Bold()
 			})
 			ui.Text(c, detail).FontSize(14).TextColor(colTextSoft)
-			if !req.remove {
-				if labels := permissionLabels(item.Permissions); labels != "" {
-					ui.Text(c, "所需权限："+labels).FontSize(13).TextColor(colTextSoft)
-				}
+			if !req.remove && len(item.Permissions) > 0 {
+				ui.Scroll(c.Key("permissions-" + item.ID)).MaxHeight(220).Children(func() {
+					ui.Column(c).Gap(8).Children(func() {
+						for _, p := range sdk.Permissions {
+							if !slices.Contains(item.Permissions, p.Name) {
+								continue
+							}
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, p.Label).FontSize(13).Bold()
+								ui.Text(c, p.Description).Grow(1).MinWidth(0).FontSize(12).TextColor(colTextSoft)
+								if current.ID != "" && !slices.Contains(current.Permissions, p.Name) {
+									ui.Text(c, "新增").FontSize(12).Bold().TextColor(colAccentStr)
+								}
+							})
+						}
+					})
+				})
 			}
 			ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 				if secondaryBtn(c, "取消").Clicked() {
@@ -448,7 +461,7 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 		counts[item.CategoryID()]++
 	}
 	ui.Row(c).AlignItems(ui.Center).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
-		categoryTabs(c, a.contentWidth(c), &view.filter, counts, len(items), "已安装", installed)
+		categoryTabs(c, a.contentWidth(c), 36, &view.filter, counts, len(items), "已安装", installed)
 	})
 	if !view.local && len(a.settings.PendingPlugins) > 0 {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -629,7 +642,7 @@ func permissionLabels(names []string) string {
 	var labels []string
 	for _, p := range sdk.Permissions {
 		if slices.Contains(names, p.Name) {
-			labels = append(labels, p.Description)
+			labels = append(labels, p.Label)
 		}
 	}
 	return strings.Join(labels, "、")

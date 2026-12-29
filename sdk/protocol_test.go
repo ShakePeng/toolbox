@@ -42,6 +42,18 @@ func TestManifestPermissions(t *testing.T) {
 		t.Fatal("未声明权限的清单应有效", err)
 	}
 	m := base()
+	if len(Permissions) != 34 {
+		t.Fatal("权限数量错误", len(Permissions))
+	}
+	for _, p := range Permissions {
+		if p.Name == "" || p.Label == "" || p.Description == "" {
+			t.Fatal("权限定义不完整", p)
+		}
+		m.Permissions = append(m.Permissions, p.Name)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
 	m.Permissions = []string{PermClipboard, PermNetwork}
 	m.Author = "Toolbox"
 	if err := m.Validate(); err != nil {
@@ -51,7 +63,7 @@ func TestManifestPermissions(t *testing.T) {
 	if m.Validate() == nil {
 		t.Fatal("重复权限未被拒绝")
 	}
-	m.Permissions = []string{"shell"}
+	m.Permissions = []string{"unknownPermission"}
 	if m.Validate() == nil {
 		t.Fatal("未知权限未被拒绝")
 	}
@@ -67,7 +79,7 @@ func TestManifestPermissions(t *testing.T) {
 	if m.Validate() == nil {
 		t.Fatal("配置插件不应允许声明权限")
 	}
-	if PermissionLabel(PermScreen) == "" || PermissionLabel("shell") != "" {
+	if PermissionLabel(PermScreen) == "" || PermissionLabel("unknownPermission") != "" {
 		t.Fatal("权限说明缺失")
 	}
 }

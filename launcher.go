@@ -1123,7 +1123,7 @@ type homeFeature struct {
 }
 
 // 按文字和数量徽标的宽度分配空间，溢出时保留两端的固定筛选项。
-func categoryTabs(c *ui.Context, width float32, filter *string, counts map[string]int, total int, state string, stateCount int) {
+func categoryTabs(c *ui.Context, width, height float32, filter *string, counts map[string]int, total int, state string, stateCount int) {
 	if *filter != state && counts[*filter] == 0 {
 		*filter = ""
 	}
@@ -1168,7 +1168,7 @@ func categoryTabs(c *ui.Context, width float32, filter *string, counts map[strin
 		if more {
 			key = "more"
 		}
-		b := ui.Button(c.Key("filter-"+key), "").Label(t.label).Width(t.width).Height(36).MinHeight(36).Padding(0).Border(0, ui.Transparent).Background(ui.Transparent).Center()
+		b := ui.Button(c.Key("filter-"+key), "").Label(t.label).Width(t.width).Height(height).MinHeight(height).Padding(0).Border(0, ui.Transparent).Background(ui.Transparent).Center()
 		b.Children(func() {
 			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, t.label).FontSize(13).TextColor(fg)
@@ -1264,9 +1264,9 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 		}
 	}
 	ui.Row(c).AlignItems(ui.Center).BorderColor(colLine).BorderWidth(0, 0, 1, 0).Children(func() {
-		categoryTabs(c, a.contentWidth(c)-196, &a.featureFilter, counts, total, "已启用", enabled)
+		categoryTabs(c, a.contentWidth(c)-196, 46, &a.featureFilter, counts, total, "已启用", enabled)
 		ui.Spacer(c)
-		ui.TextInput(c.Key("feature-search"), &a.featureQuery).Label("搜索功能").Placeholder("搜索功能或触发词").Width(190).Height(34)
+		ui.TextInput(c.Key("feature-search"), &a.featureQuery).Label("搜索功能").Placeholder("搜索功能或触发词").Width(190).Height(30)
 	})
 	found := false
 	for _, group := range sdk.Categories {

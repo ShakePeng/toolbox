@@ -86,7 +86,7 @@ TOOLBOX_STORE_LIVE=1 go test -count=1 -race -run TestUpgradePreview .
 
 ### 阶段 8 · 可选扩展
 
-- [x] 插件清单新增可选的 `permissions` 声明（`sdk/manifest.go`），限定为剪贴板、文件、网络、屏幕、外部打开、辅助功能六项；配置型插件不能声明。该字段随安装包分发，安装前在商店卡片展示。
+- [x] 插件清单新增可选的 `permissions` 声明（`sdk/manifest.go`），支持 [34 项预定义权限](sdk/permissions.json)；配置型插件不能声明。该字段随安装包分发，安装前展示用途，更新时标记新增权限。
 - [x] 插件进程不再继承宿主环境变量，只保留运行框架所需的基础变量（`internal/plugin/process.go` 的 `pluginEnv`），宿主里的代理和令牌不会传给插件。
 - [x] 商店卡片在安装前展示清单声明的权限（`store.go` 的 `permissionLabels`）。宿主不做插件签名校验，只从官方索引与官方 Release 地址下载，第三方插件不会出现在官方索引中。
 - [x] 打包脚本在构建前检查源码用到的常见系统能力是否都已声明（插件仓库 `scripts/check_permissions.py`），五个原生插件清单已补权限。

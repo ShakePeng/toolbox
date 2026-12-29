@@ -111,8 +111,8 @@ func TestPluginStore(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		a := newTestApp()
 		a.settings.LightTheme = light
-		diff := sdk.Manifest{ID: "file-diff", Name: "文件对比", Keyword: "diff", APIVersion: 1}
-		example := sdk.Manifest{ID: "example", Name: "插件示例", Description: "这是一段较长的插件描述，用于检查窄窗口下的截断和右侧操作区对齐", Keyword: "example", APIVersion: 1}
+		diff := sdk.Manifest{ID: "file-diff", Permissions: []string{"files"}, Name: "文件对比", Keyword: "diff", APIVersion: 1}
+		example := sdk.Manifest{ID: "example", Permissions: []string{"files"}, Name: "插件示例", Description: "这是一段较长的插件描述，用于检查窄窗口下的截断和右侧操作区对齐", Keyword: "example", APIVersion: 1}
 		fork := sdk.Manifest{ID: "fork", Type: "project", Label: "Fork", Name: "Fork 快速打开", Keyword: "fork", Hotkey: "Alt+Shift+F", APIVersion: 1}
 		a.applyPlugins(t.Context(), []sdk.Manifest{diff, example})
 		a.storePage.catalog.Plugins = []store.Plugin{
@@ -195,6 +195,7 @@ func TestPluginStore(t *testing.T) {
 			}
 			if action == "更新" {
 				a.storePage.catalog.Plugins[1].Version = "0.2.0"
+				a.storePage.catalog.Plugins[1].Permissions = []string{"files", "microphone"}
 				tt.Frame()
 			}
 			if action != "卸载" {
@@ -208,6 +209,15 @@ func TestPluginStore(t *testing.T) {
 			}
 			if action == "卸载" {
 				snapshot("store-confirm")
+			}
+			if action == "安装" && (!tt.HasText("文件读写") || tt.HasText("新增")) {
+				t.Fatal("安装权限错误", tt.Texts())
+			}
+			if action == "更新" {
+				snapshot("store-permissions")
+				if !tt.HasText("麦克风") || !tt.HasText("新增") || !tt.HasText("文件读写") {
+					t.Fatal("更新权限错误", tt.Texts())
+				}
 			}
 			if err := tt.Click("取消"); err != nil {
 				t.Fatal(err)

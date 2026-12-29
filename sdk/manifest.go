@@ -1,6 +1,8 @@
 package sdk
 
 import (
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -17,8 +19,7 @@ type SearchPreset struct {
 	URL     string `json:"url"`
 }
 
-// 插件可以声明的权限。宿主没有系统级沙箱，声明的约束力来自签名、
-// 安装前的展示和打包时的静态检查，而不是运行时拦截。
+// 保留已有插件使用的权限常量。
 const (
 	PermClipboard     = "clipboard"     // 读写剪贴板
 	PermFiles         = "files"         // 选择并读写本机文件
@@ -28,14 +29,20 @@ const (
 	PermAccessibility = "accessibility" // 读取其他应用中的选中文本
 )
 
-// Permissions 是全部权限，顺序即展示顺序。
-var Permissions = []struct{ Name, Description string }{
-	{PermClipboard, "读写剪贴板"},
-	{PermFiles, "选择并读写本机文件"},
-	{PermNetwork, "访问网络"},
-	{PermScreen, "读取屏幕内容和窗口列表"},
-	{PermOpenExternal, "用其他应用打开链接或文件"},
-	{PermAccessibility, "读取其他应用中的选中文本"},
+//go:embed permissions.json
+var permissionData []byte
+
+// Permissions 与打包脚本共用同一份声明，按文件顺序展示。
+var Permissions []struct {
+	Name        string `json:"id"`
+	Label       string `json:"name"`
+	Description string `json:"description"`
+}
+
+func init() {
+	if err := json.Unmarshal(permissionData, &Permissions); err != nil {
+		panic(err)
+	}
 }
 
 // PermissionLabel 返回权限的用户可读说明，未知权限返回空串。
