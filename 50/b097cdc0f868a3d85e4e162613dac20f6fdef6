@@ -1,0 +1,29 @@
+AGENTS.md
+  s_7c2c94704c625d::t_d7379d0649fa88 179-180
+CHANGELOG.md
+  s_7c2c94704c625d::t_dbbf4045b4c8e4 3-9
+internal/plugin/process.go
+  s_7c2c94704c625d::t_19c9a7d7f78f8c 137,147,161-168
+internal/store/catalog.go
+  s_7c2c94704c625d::t_0cd42c6f7361cf 23-24
+store.go
+  s_7c2c94704c625d::t_1454ad0110ac1c 199-218
+store_test.go
+  s_7c2c94704c625d::t_91209e59c9fa46 198,219-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "50b097cdc0f868a3d85e4e162613dac20f6fdef6",
+  "prompts": {},
+  "sessions": {
+    "s_7c2c94704c625d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfba-aeb7-76b3-a335-53b95b9e1bcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
