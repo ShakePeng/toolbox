@@ -5,7 +5,7 @@ go 1.27.3
 tool github.com/egoist/mygo/cmd/mygo
 
 require (
-	github.com/ShakePeng/toolbox/sdk v0.1.1
+	github.com/ShakePeng/toolbox/sdk v0.1.2
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.8.3
 	github.com/fsnotify/fsnotify v1.9.0
