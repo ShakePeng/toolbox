@@ -95,7 +95,9 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 			p = &devPlugin{manifest: m, process: plugin.Process{ID: m.ID, Path: m.Entry, Development: strings.HasSuffix(filepath.Dir(m.Entry), "dev-plugins")}, ctx: child, stop: stop}
 			if a.logs != nil {
 				p.process.DebugLog = devMode
-				p.process.NewStderr = func() io.WriteCloser { return a.logs.pluginWriter(m.ID) }
+				p.process.TemporaryDebug = a.logs.debugging
+				temporary := !devMode && !p.process.Development
+				p.process.NewStderr = func() io.WriteCloser { return &pluginLogWriter{store: a.logs, id: m.ID, temporary: temporary} }
 			}
 			p.icon = parsePluginIcon(m.IconSVG)
 			log.Printf("注册插件 %s，触发词 %s", m.ID, keyword)

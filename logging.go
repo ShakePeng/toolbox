@@ -2,11 +2,11 @@ package main
 
 import (
 	"bytes"
-	"io"
+	"encoding/json"
+	"fmt"
 	"log"
-	"math"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -28,96 +28,161 @@ func setupLogging() *logStore {
 		return nil
 	}
 	store := newLogStore(filepath.Dir(path))
+	log.SetFlags(log.Flags() | log.Lmicroseconds)
 	log.SetOutput(store)
 	return store
 }
 
 type logPreview struct {
-	path, text string
-	scroll     ui.ScrollState
+	logResult
+	scroll                  ui.ScrollState
+	keyword, notice, detail string
+	level, source           string
+	busy, confirm           bool
 }
 
-// 长时间运行后只读取尾部，避免整份日志参与排版。
-const logPreviewBytes = 32 << 10
-
-func readLogTail(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	start := max(0, info.Size()-logPreviewBytes)
-	data, err := io.ReadAll(io.NewSectionReader(f, start, logPreviewBytes))
-	if err != nil {
-		return "", err
-	}
-	if start > 0 {
-		if _, rest, ok := bytes.Cut(data, []byte("\n")); ok && len(rest) > 0 {
-			data = rest
-		}
-	}
-	return strings.TrimSpace(strings.ToValidUTF8(string(data), "")), nil
-}
+var logLevels = []string{"全部级别", "DEBUG", "INFO", "WARN", "ERROR"}
 
 func (a *app) openLog() {
-	path, err := logFilePath()
-	if err != nil {
-		a.toast("无法定位日志文件：" + err.Error())
+	if a.logs == nil {
+		a.logView = nil
 		return
 	}
-	view := &logPreview{path: path, text: "正在读取日志…"}
-	a.logView = view
-	win := a.win
+	a.logView = &logPreview{source: "全部来源", level: logLevels[0], logResult: logResult{sources: []string{"全部来源", "宿主"}}}
+	a.loadLogs(nil)
+}
+
+func (a *app) loadLogs(record *logRecord) {
+	v := a.logView
+	q := logQuery{keyword: v.keyword}
+	if v.level != logLevels[0] {
+		q.level = v.level
+	}
+	if v.source != "全部来源" {
+		q.source = v.source
+	}
+	if record != nil {
+		q = logQuery{trace: record.trace}
+	}
+	v.busy = true
+	v.notice = "正在读取日志…"
+	win, store := a.win, a.logs
 	go func() {
-		text, err := readLogTail(path)
+		result, err := store.query(q)
 		win.Update(func() {
-			if a.quitting || a.logView != view {
+			if a.quitting || a.logView != v {
 				return
 			}
-			switch {
-			case err != nil:
-				view.text = "读取日志失败：" + err.Error()
-			case text == "":
-				view.text = "暂无日志记录"
-			default:
-				view.text = text
-				view.scroll.Y = math.MaxFloat32
+			v.busy = false
+			v.notice = ""
+			if err != nil {
+				v.notice = "读取失败：" + err.Error()
+				return
+			}
+			v.scroll = ui.ScrollState{}
+			if record != nil {
+				lines := []string{"调用链 · " + record.trace + fmt.Sprintf("  （%d / %d 条）", len(result.rows), result.count)}
+				for i := len(result.rows) - 1; i >= 0; i-- {
+					r := result.rows[i]
+					if r.source == "" {
+						lines = append(lines, "宿主  ·  "+r.raw)
+					} else {
+						var pretty bytes.Buffer
+						if json.Indent(&pretty, []byte(r.raw), "", "  ") == nil {
+							lines = append(lines, r.source+"  ·  "+r.level+"\n"+pretty.String())
+						} else {
+							lines = append(lines, r.raw)
+						}
+					}
+				}
+				v.detail = strings.Join(lines, "\n\n")
+				if len(result.rows) == 0 {
+					v.detail = record.raw
+				}
+				return
+			}
+			v.logResult = result
+			if !slices.Contains(v.sources, v.source) {
+				v.source = "全部来源"
 			}
 		})
 	}()
 }
 
-func (a *app) logModal(c *ui.Context) {
-	view := a.logView
-	if view == nil {
-		return
-	}
-	open := true
-	ui.Modal(c, &open, func() {
-		_, h := c.Size()
-		ui.Column(c).Width(720).Gap(16).Children(func() {
-			if settingsHeader(c, "provider", "运行日志", "关闭日志") {
-				open = false
+func (a *app) logSection(c *ui.Context) {
+	v := a.logView
+	pad := a.contentPad(c)
+	ui.Column(c.Key("section-logs")).Fill().Padding(28, pad).Gap(14).Children(func() {
+		ui.Text(c, "运行日志").FontSize(22).Bold()
+		if v == nil {
+			ui.Text(c, "日志服务不可用").TextColor(colTextMuted)
+			return
+		}
+		if v.detail != "" {
+			secondaryBtn(c, "返回日志列表").OnClick(func() { v.detail = ""; v.scroll = ui.ScrollState{} })
+			ui.Scroll(c).Grow(1).MinHeight(0).TrackScroll(&v.scroll).Background(colCard).Border(1, colLine).Radius(12).Children(func() {
+				ui.Text(c, v.detail).WidthPercent(100).Padding(12).FontSize(12).Selectable()
+			})
+			return
+		}
+		search := func() {
+			if !v.busy {
+				a.loadLogs(nil)
 			}
-			ui.Scroll(c).Height(min(420, h-220)).TrackScroll(&view.scroll).Background(colBgSoft).Radius(8).Children(func() {
-				ui.Text(c, view.text).WidthPercent(100).Padding(12).Font("SF Mono, Consolas, monospace").FontSize(12).Selectable()
-			})
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, "最近 32 KB").Grow(1).FontSize(12).TextColor(colTextMuted)
-				secondaryBtn(c, "打开日志文件").OnClick(func() {
-					if err := mygo.Shell.OpenPath(view.path); err != nil {
-						a.toast("打开日志文件失败：" + err.Error())
-					}
-				})
-				primaryBtn(c, "刷新").OnClick(a.openLog)
-			})
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c.Key("log-search"), &v.keyword).Placeholder("搜索内容、插件或 TraceID").Label("搜索日志").Grow(1).MinWidth(0).Height(34).OnSubmit(search)
+			ui.Select(c.Key("log-source"), &v.source, v.sources).Label("日志来源").Width(144).Height(34).Disabled(v.busy)
+			ui.Select(c.Key("log-level"), &v.level, logLevels).Label("日志级别").Width(110).Height(34).Disabled(v.busy)
+			primaryBtn(c, "查询").Disabled(v.busy).OnClick(search)
 		})
+		ui.Scroll(c).Grow(1).MinHeight(0).TrackScroll(&v.scroll).Background(colCard).Border(1, colLine).Radius(12).Children(func() {
+			if len(v.rows) == 0 && !v.busy {
+				ui.Text(c, "暂无匹配日志").Padding(16).TextColor(colTextMuted)
+			}
+			for i, r := range v.rows {
+				ui.Row(c.Key(fmt.Sprintf("log-%d", i))).Padding(10, 12).Gap(8).AlignItems(ui.Center).OnClick(func() {
+					if v.busy {
+						return
+					}
+					if r.trace == "" {
+						v.detail = r.raw
+						v.scroll = ui.ScrollState{}
+						return
+					}
+					a.loadLogs(&r)
+				}).Children(func() {
+					stamp := "—"
+					if !r.at.IsZero() {
+						stamp = r.at.Local().Format("01-02 15:04:05")
+					}
+					source := r.source
+					if source == "" {
+						source = "宿主"
+					}
+					color := colTextMuted
+					if r.level == "ERROR" {
+						color = colDanger
+					} else if r.level == "WARN" {
+						color = colAccent
+					}
+					ui.Text(c, stamp).Width(104).FontSize(12).TextColor(colTextMuted)
+					ui.Text(c, r.level).Width(50).FontSize(11).Bold().TextColor(color)
+					ui.Text(c, source).Width(110).FontSize(12).MaxLines(1)
+					ui.Text(c, r.message).Grow(1).MinWidth(0).FontSize(12).MaxLines(1)
+					label := "详情"
+					if r.trace != "" {
+						label = "调用链"
+					}
+					ui.Text(c, label).Width(42).TextColor(colAccent).FontSize(12)
+				})
+			}
+		})
+		status := v.notice
+		if status == "" {
+			status = fmt.Sprintf("显示 %d / %d 条    ·    占用 %.2f / 100 MB    ·    保留 7 天", len(v.rows), v.count, float64(v.bytes)/(1<<20))
+		}
+		ui.Text(c, status).FontSize(12).TextColor(colTextMuted).MaxLines(1).Tooltip(status)
+		a.logActions(c, v)
 	})
-	if !open {
-		a.logView = nil
-	}
 }

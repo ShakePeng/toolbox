@@ -21,19 +21,20 @@ import (
 
 // Process 由宿主按需启动。管道上的一次请求必须完整收到回复才能发送下一条。
 type Process struct {
-	ID          string
-	Path        string
-	Development bool
-	NewStderr   func() io.WriteCloser
-	DebugLog    bool
-	running     atomic.Bool
-	mu          sync.Mutex
-	cmd         *exec.Cmd
-	input       io.WriteCloser
-	output      io.ReadCloser
-	enc         *json.Encoder
-	dec         *json.Decoder
-	done        chan struct{}
+	ID             string
+	Path           string
+	Development    bool
+	NewStderr      func() io.WriteCloser
+	DebugLog       bool
+	TemporaryDebug func() bool
+	running        atomic.Bool
+	mu             sync.Mutex
+	cmd            *exec.Cmd
+	input          io.WriteCloser
+	output         io.ReadCloser
+	enc            *json.Encoder
+	dec            *json.Decoder
+	done           chan struct{}
 }
 
 func (p *Process) Running() bool { return p.running.Load() }
@@ -46,7 +47,7 @@ func (p *Process) start() error {
 	cmd.Dir = filepath.Dir(p.Path)
 	cmd.Env = pluginEnv(p.Development)
 	cmd.Stderr = os.Stderr
-	if p.DebugLog {
+	if p.DebugLog || p.TemporaryDebug != nil && p.TemporaryDebug() {
 		cmd.Env = append(cmd.Env, "TOOLBOX_LOG_LEVEL=debug")
 	}
 	in, err := cmd.StdinPipe()
@@ -100,11 +101,12 @@ func (p *Process) Call(ctx context.Context, c sdk.Command) (reply sdk.Reply, err
 		c.TraceID = sdk.NewTraceID()
 	}
 	start := time.Now()
-	if c.Action != "status" {
+	verbose := p.TemporaryDebug != nil && p.TemporaryDebug()
+	if verbose || c.Action != "status" {
 		log.Printf("插件调用 pluginId=%s traceId=%s action=%s", p.ID, c.TraceID, c.Action)
 	}
 	defer func() {
-		if err == nil && c.Action == "status" {
+		if !verbose && err == nil && c.Action == "status" {
 			return
 		}
 		result := "ok"

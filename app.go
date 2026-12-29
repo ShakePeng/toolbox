@@ -237,7 +237,7 @@ func (a *app) view(c *ui.Context) {
 			a.providerModal(c)
 			a.aiSupplierModal(c)
 			a.configModalView(c)
-			a.logModal(c)
+
 			a.storeConfirmModal(c)
 		})
 	})
@@ -335,8 +335,14 @@ func (a *app) navItem(c *ui.Context, it sectionItem) {
 		}
 	})
 	if b.Clicked() {
+		if active && it.id == "logs" {
+			return
+		}
+		a.logView = nil
 		a.section = it.id
 		switch it.id {
+		case "logs":
+			a.openLog()
 		case "store":
 			a.loadStore(&a.storePage, storeCached)
 		case "local-store":
@@ -352,6 +358,10 @@ func (a *app) content(c *ui.Context) {
 				ui.Spinner(c)
 				ui.Text(c, "正在读取本地配置…").FontSize(13).TextColor(colTextMuted)
 			})
+			return
+		}
+		if a.section == "logs" {
+			a.logSection(c)
 			return
 		}
 		ui.Scroll(c.Key("section-" + a.section)).Grow(1).Children(func() {
@@ -603,18 +613,6 @@ func (a *app) settingsSection(c *ui.Context) {
 		})
 	})
 
-	// 诊断
-	ui.Column(c).Padding(20).Radius(17).Background(colCard).Border(1, colLine).
-		Shadow(0, 2, 12, 0, shadowCard).Children(func() {
-		ui.Row(c).Gap(13).AlignItems(ui.Center).Children(func() {
-			iconTile(c, "provider", 38, 11, colBgSoft, colTextSoft)
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
-				ui.Text(c, "诊断").FontSize(16).Bold()
-				ui.Text(c, "查看启动、截图和更新过程中的错误记录。").FontSize(13).TextColor(colTextSoft)
-			})
-			secondaryBtn(c, "查看日志").OnClick(a.openLog)
-		})
-	})
 }
 
 // ---------------- 部件 ----------------
@@ -778,6 +776,7 @@ func (a *app) visibleSections() []sectionItem {
 	items = append(items,
 		sectionItem{"commands", "内置命令", "code"},
 		sectionItem{"ai", "AI供应商", "provider"},
+		sectionItem{"logs", "运行日志", "file"},
 		sectionItem{"settings", "设置", "settings"},
 	)
 	return items
