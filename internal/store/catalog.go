@@ -20,7 +20,8 @@ type Asset struct {
 }
 
 type Plugin struct {
-	MinHost string `json:"minHostVersion,omitempty"`
+	MinHost      string `json:"minHostVersion,omitempty"`
+	ReleaseNotes string `json:"releaseNotes,omitempty"`
 	sdk.Manifest
 	Version string           `json:"version"`
 	Assets  map[string]Asset `json:"assets"`

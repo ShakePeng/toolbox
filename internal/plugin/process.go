@@ -134,6 +134,7 @@ func (p *Process) Call(ctx context.Context, c sdk.Command) (reply sdk.Reply, err
 		default:
 		}
 	}
+	ready := time.Now()
 	first := p.cmd == nil
 	if first && c.Action != "open" {
 		return sdk.Reply{}, nil
@@ -143,6 +144,7 @@ func (p *Process) Call(ctx context.Context, c sdk.Command) (reply sdk.Reply, err
 			return sdk.Reply{}, fmt.Errorf("启动插件：%w", err)
 		}
 	}
+	started := time.Now()
 	result := make(chan error, 1)
 	go func() {
 		if first {
@@ -155,6 +157,14 @@ func (p *Process) Call(ctx context.Context, c sdk.Command) (reply sdk.Reply, err
 				result <- fmt.Errorf("不兼容的插件协议 %d", api)
 				return
 			}
+		}
+		if c.Action == "open" {
+			var spawn, handshake time.Duration
+			if first {
+				spawn = started.Sub(ready)
+				handshake = time.Since(started)
+			}
+			log.Printf("插件就绪 pluginId=%s traceId=%s action=open coldStart=%t waitMs=%d spawnMs=%d handshakeMs=%d", p.ID, c.TraceID, first, ready.Sub(start).Milliseconds(), spawn.Milliseconds(), handshake.Milliseconds())
 		}
 		if err := p.enc.Encode(c); err != nil {
 			result <- err

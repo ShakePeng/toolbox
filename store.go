@@ -196,6 +196,26 @@ func (a *app) storeConfirmModal(c *ui.Context) {
 				ui.Text(c, action+"「"+item.Name+"」？").Grow(1).MinWidth(0).FontSize(18).Bold()
 			})
 			ui.Text(c, detail).FontSize(14).TextColor(colTextSoft)
+			if !req.remove && current.ID != "" && strings.TrimSpace(item.ReleaseNotes) != "" {
+				ui.Scroll(c.Key("changes-" + item.ID)).MaxHeight(144).Children(func() {
+					ui.Column(c).Gap(6).Children(func() {
+						for line := range strings.SplitSeq(item.ReleaseNotes, "\n") {
+							line = strings.TrimSpace(line)
+							if line == "" {
+								continue
+							}
+							if title, ok := strings.CutPrefix(line, "### "); ok {
+								ui.Text(c, title).FontSize(13).Bold()
+								continue
+							}
+							if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") {
+								line = "• " + line[2:]
+							}
+							ui.Text(c, line).FontSize(13).TextColor(colTextSoft)
+						}
+					})
+				})
+			}
 			if !req.remove && len(item.Permissions) > 0 {
 				ui.Scroll(c.Key("permissions-" + item.ID)).MaxHeight(220).Children(func() {
 					ui.Column(c).Gap(8).Children(func() {

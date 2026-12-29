@@ -195,6 +195,7 @@ func TestPluginStore(t *testing.T) {
 			}
 			if action == "更新" {
 				a.storePage.catalog.Plugins[1].Version = "0.2.0"
+				a.storePage.catalog.Plugins[1].ReleaseNotes = "### 修复\n\n- 修复 macOS 打开插件时 Dock 多出应用图标的问题。\n\n### 优化\n\n- 记录抓屏、图像解码和覆盖层首次绘制的耗时，方便排查首次截图响应慢的问题。"
 				a.storePage.catalog.Plugins[1].Permissions = []string{"files", "microphone"}
 				tt.Frame()
 			}
@@ -215,6 +216,9 @@ func TestPluginStore(t *testing.T) {
 			}
 			if action == "更新" {
 				snapshot("store-permissions")
+				if !tt.HasText("修复") || !tt.HasText("• 修复 macOS 打开插件时 Dock 多出应用图标的问题。") {
+					t.Fatal("更新说明缺失", tt.Texts())
+				}
 				if !tt.HasText("麦克风") || !tt.HasText("新增") || !tt.HasText("文件读写") {
 					t.Fatal("更新权限错误", tt.Texts())
 				}

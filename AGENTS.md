@@ -176,7 +176,8 @@ V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包
 - 宿主没有系统级沙箱，插件是独立进程但以当前用户身份运行。宿主不做插件签名校验（个人自用，只从官方索引和官方 Release 地址下载），权限的约束力只来自安装前展示和打包检查，文档和界面里不得把它描述成系统级隔离。
 - `internal/plugin/process.go` 的 `allowEnv` 是插件进程唯一的环境来源，不要为了调试把宿主环境整体透传；插件不能依赖宿主进程的代理或令牌变量。
 - 第三方插件保持关闭。`internal/store` 的 `Verify` 只校验清单、版本、宿主版本、平台和包完整性，不是来源证明，不要把它当成安全校验。
-- 正式 `store/index.json` 只由插件仓库 `package.yml` 的 `publish` 任务经 `scripts/release_index.py` 合并写入，不要手工覆盖已发布版本。
+- 正式 `store/index.json` 由插件仓库本地发布脚本或手动工作流通过 `scripts/release_index.py` 合并写入，不要手工覆盖已发布版本。
+- 插件改动同步记录在插件仓库 `plugins/<id>/CHANGELOG.md` 的 `## [Unreleased]` 下，共用 SDK、打包与发布工具变更写入插件仓库根日志。发布时自动归档版本和日期，GitHub Release 与商店共享本版说明。商店只在更新弹窗读取索引字段 `releaseNotes`，兼容无此字段的旧索引，不要写入 SDK 清单。
 - SDK 文档在 `sdk/README.md`，打包检查在插件仓库 `scripts/check_permissions.py`。调整权限字典时同步修改两处和插件仓库阶段 8 的表格。
 
 ### 阶段 7 升级边界
