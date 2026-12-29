@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_d65411b377ceae::t_3c7c7a5d548a72 3
+go.mod
+  s_d65411b377ceae::t_3c7c7a5d548a72 8
+mygo.json
+  s_d65411b377ceae::t_3c7c7a5d548a72 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "04f15f54379b2b4a14081aa089b132f88c6ff820",
+  "prompts": {},
+  "sessions": {
+    "s_d65411b377ceae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a1-d056-7623-a341-fee2143954dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
