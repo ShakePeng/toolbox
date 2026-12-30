@@ -1,0 +1,195 @@
+app.go
+  s_325bf61b9a6bff::t_e9a861ad58175d 18-20,22-23,25-26,760
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 440
+  s_325bf61b9a6bff::t_8b2e1202a00812 24,240
+  s_325bf61b9a6bff::t_53b4f0dab30cd9 59,117
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 118
+  s_325bf61b9a6bff::t_21180d3a698f10 132-133
+  s_325bf61b9a6bff::t_bcc15cfbccdb93 53,102,404-408,455,463-466
+  s_325bf61b9a6bff::t_378a59ae5c344f 762
+internal/plugin/dev_test.go
+  s_325bf61b9a6bff::t_a48861aee52faf 8,51,81-101,104-145
+  s_325bf61b9a6bff::t_36193386322754 50,52-72,74-75,78-80,146
+  s_325bf61b9a6bff::t_9b9c860f470a11 13-17,21-26,28-32,34-40,42-49
+sdk/README.md
+  s_325bf61b9a6bff::t_378a59ae5c344f 7,76,155
+  s_325bf61b9a6bff::t_63bd2537791960 146,152,157
+main.go
+  s_325bf61b9a6bff::t_21180d3a698f10 99
+custom_guide.go
+  s_325bf61b9a6bff::t_3f2d2249918c90 162
+home_cards_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 19-21,23
+trae.go
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 37-39
+sdk/AGENTS.md
+  s_325bf61b9a6bff::t_378a59ae5c344f 113
+upgrade.go
+  s_325bf61b9a6bff::t_e9a861ad58175d 21,23
+launcher.go
+  s_325bf61b9a6bff::t_53b4f0dab30cd9 382-385,387,893,895,1420-1421,1423,1503-1504,1921,1931-1946
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 390-393,395,398,404,409-412,414,416,720,1399-1409,1412-1416,1418-1419,1424-1433,1437-1440,1505,1556-1559,1561,1574,1632,1743-1755,1760-1767,1777-1784,1794-1801,1822,1841-1845
+  s_325bf61b9a6bff::t_41bc2f65f9af6a 1039-1049
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 293-295,789,848,887-888,905,994
+  s_325bf61b9a6bff::t_bcc15cfbccdb93 1386,1637-1642
+  s_325bf61b9a6bff::t_3f2d2249918c90 1089-1090,1105-1108,1182-1184
+  s_325bf61b9a6bff::t_9b9c860f470a11 1303-1305
+  s_325bf61b9a6bff::t_b2c0efa016d353 1947
+config.go
+  s_325bf61b9a6bff::t_e9a861ad58175d 59-65,71
+model.go
+  s_325bf61b9a6bff::t_e9a861ad58175d 13,76-78,185
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 38-44,196-200
+internal/plugin/process.go
+  s_325bf61b9a6bff::t_9b9c860f470a11 103
+  s_325bf61b9a6bff::t_1af1fbf9f64cb1 104,142
+  s_325bf61b9a6bff::t_ea0546ec919fdb 105
+launcher_hints.go
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 26,33-36,43-45
+vscode.go
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 37-39
+internal/store/details_test.go
+  s_325bf61b9a6bff::t_feed96f82875c1 1-41
+image_compress.go
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 11-13
+launcher_app_watch_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 57-59,81-82
+launcher_projects.go
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 57-59,88,90
+  s_325bf61b9a6bff::t_a4b48aea65fd90 89
+websearch.go
+  s_325bf61b9a6bff::t_53b4f0dab30cd9 24,31-34,164,204-206
+internal/store/details.go
+  s_325bf61b9a6bff::t_411ceec5b8365f 1-3,14,16-18,22-23,29,55-57,113
+  s_325bf61b9a6bff::t_8b2e1202a00812 4-13,15,19-21,24-28,30,41-54,58-64,67-112
+  s_325bf61b9a6bff::t_feed96f82875c1 31-40,65-66
+mygo.json
+  s_325bf61b9a6bff::t_e9a861ad58175d 4
+README.md
+  s_325bf61b9a6bff::t_769093296c111d 187-190
+  s_325bf61b9a6bff::t_41bc2f65f9af6a 98,106-107,146,180
+  s_325bf61b9a6bff::t_63bd2537791960 41
+  s_325bf61b9a6bff::t_6bb88280832a21 108
+  s_325bf61b9a6bff::t_378a59ae5c344f 62,94
+identity_release.go
+  s_325bf61b9a6bff::t_21180d3a698f10 1-5
+plugins.go
+  s_325bf61b9a6bff::t_21180d3a698f10 25-27,30,164
+  s_325bf61b9a6bff::t_e9a861ad58175d 8,49,59,61,63,97
+  s_325bf61b9a6bff::t_835fadc82f63aa 20,172
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 51,75-77,238-239,246-254,257,278-280,301-302,314,322,331-342,356-363
+  s_325bf61b9a6bff::t_53b4f0dab30cd9 316
+fork.go
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 38-40
+launcher_apps.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 171-172,276
+cmd/store-preview/main.go
+  s_325bf61b9a6bff::t_21180d3a698f10 1,5,7,24,29,33,40,64,71,74-81,83-86,88-89
+render_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 122,159
+  s_325bf61b9a6bff::t_bcc15cfbccdb93 39,94-95
+  s_325bf61b9a6bff::t_67a0dffac24168 96
+launcher_commands.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 45
+launcher_search_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 17,23,114-119,138
+  s_325bf61b9a6bff::t_aee27d5ef8c0fd 139-142
+launcher_fork_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 58
+icons.go
+  s_325bf61b9a6bff::t_bcc15cfbccdb93 87
+store_test.go
+  s_325bf61b9a6bff::t_2c583652a2b359 177-197
+  s_325bf61b9a6bff::t_8b2e1202a00812 10,135-142,145-150,213
+launcher_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 12,33,37,82,108,116,187,215,218,221-222,230,265,292,320,328,334,372,546,578,585,595,601-602,604-605
+  s_325bf61b9a6bff::t_bcc15cfbccdb93 349,569,576,591-592,596
+  s_325bf61b9a6bff::t_6bb88280832a21 573,575
+custom_plugins_test.go
+  s_325bf61b9a6bff::t_2c583652a2b359 138-148
+  s_325bf61b9a6bff::t_378a59ae5c344f 149-160
+  s_325bf61b9a6bff::t_3f2d2249918c90 29,33,91-104,161-167
+identity_dev.go
+  s_325bf61b9a6bff::t_21180d3a698f10 1-5
+plugin_details.go
+  s_325bf61b9a6bff::t_8b2e1202a00812 30,36,69-70,190-191,233
+  s_325bf61b9a6bff::t_feed96f82875c1 7-8,47-58
+  s_325bf61b9a6bff::t_31e3491eda6644 3-6,9-11,14-28,31-35,37-46,59-68,71-189,192-232
+  s_325bf61b9a6bff::t_411ceec5b8365f 1-2,12-13,29
+custom_plugins.go
+  s_325bf61b9a6bff::t_8b2e1202a00812 299-302
+  s_325bf61b9a6bff::t_9b9c860f470a11 142-145,223-225,269
+  s_325bf61b9a6bff::t_5ade0677b145d5 263
+  s_325bf61b9a6bff::t_378a59ae5c344f 289
+  s_325bf61b9a6bff::t_3f2d2249918c90 6,18-23,45,119-120,259-260,262,266-267,270-282,284-288,290-295,297,303-305
+websearch_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 19,47,71
+CHANGELOG.md
+  s_325bf61b9a6bff::t_41bc2f65f9af6a 13
+  s_325bf61b9a6bff::t_6bb88280832a21 12
+  s_325bf61b9a6bff::t_378a59ae5c344f 7-8
+  s_325bf61b9a6bff::t_21180d3a698f10 3-6,9-11,16-17
+  s_325bf61b9a6bff::t_2c583652a2b359 14-15
+debug_projects.go
+  s_325bf61b9a6bff::t_5ade0677b145d5 10,70,99,144-148,155-156,247-258,305
+  s_325bf61b9a6bff::t_3f2d2249918c90 67,75,95,208,296,300,307
+  s_325bf61b9a6bff::t_080b9b3000de3f 298,304,314,320
+  s_325bf61b9a6bff::t_9b9c860f470a11 1-9,11-66,68-69,71-74,76-94,96-98,100-143,149-154,157-207,209-246,259,261-263,265-276,278-291,293-295,297,299,301-303,308-313,315-319,321-336
+  s_325bf61b9a6bff::t_835fadc82f63aa 260,264,277,292,306
+launcher_search.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 13,69,121,131-134,136-143
+debug_projects_test.go
+  s_325bf61b9a6bff::t_36193386322754 1-12,14-29,31-41,46-66
+  s_325bf61b9a6bff::t_835fadc82f63aa 13,42-45
+  s_325bf61b9a6bff::t_3f2d2249918c90 30
+plugins_test.go
+  s_325bf61b9a6bff::t_0e442c70ba8b1b 232-242
+  s_325bf61b9a6bff::t_2c583652a2b359 331-352
+  s_325bf61b9a6bff::t_feed96f82875c1 11,267-330,353
+internal/plugin/dev.go
+  s_325bf61b9a6bff::t_9b9c860f470a11 6,8,10,12,15,21,23-27,29,37-38,40,42-48,50-55,57,60-66,68-72,74,76-87,89-95,98-99,101,103-104,106-110,114-127,130-133,136-140,146-147,160,164-165,167-168,172-174,178-179,181-184,186-188,190-191,207-208
+  s_325bf61b9a6bff::t_5ade0677b145d5 141-145,150,153-155,166,175-177,180,185,192-193,195-196,198,200-206,209
+  s_325bf61b9a6bff::t_1af1fbf9f64cb1 96-97,111-113
+  s_325bf61b9a6bff::t_899b65226094df 148-149,151-152,189,194,197
+  s_325bf61b9a6bff::t_be213364c244c1 32,35,39,199
+scripts/dev.sh
+  s_325bf61b9a6bff::t_21180d3a698f10 22
+main_test.go
+  s_325bf61b9a6bff::t_e8b7d87f76b6f6 322
+modules.go
+  s_325bf61b9a6bff::t_e9a861ad58175d 13
+native_tools.go
+  s_325bf61b9a6bff::t_835fadc82f63aa 57-60,132-133,140
+  s_325bf61b9a6bff::t_dc62b14cb51018 66-68
+store.go
+  s_325bf61b9a6bff::t_e9a861ad58175d 84,95,125,138,450,560
+  s_325bf61b9a6bff::t_411ceec5b8365f 561
+  s_325bf61b9a6bff::t_8b2e1202a00812 194
+  s_325bf61b9a6bff::t_835fadc82f63aa 535-536
+  s_325bf61b9a6bff::t_bd82d5fa845182 555,566-577
+  s_325bf61b9a6bff::t_21180d3a698f10 43,78,136,144-147,149-150
+  s_325bf61b9a6bff::t_3f2d2249918c90 86,96-98,400,407-410,431-432,435-443,448,474-477,483-484,493,495,497-500
+AGENTS.md
+  s_325bf61b9a6bff::t_378a59ae5c344f 177,202,204-205,218
+  s_325bf61b9a6bff::t_769093296c111d 165,179,211-214
+  s_325bf61b9a6bff::t_63bd2537791960 36,66,206,216,222
+  s_325bf61b9a6bff::t_6bb88280832a21 10,99,101,105,226
+  s_325bf61b9a6bff::t_41bc2f65f9af6a 7,9,103,159
+  s_325bf61b9a6bff::t_f4a9718a08b83f 215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "ffddb31252a68d689364d4cec061cc4a86cdfdd7",
+  "prompts": {},
+  "sessions": {
+    "s_325bf61b9a6bff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c49c-c369-7070-8a0a-f120c2dc097a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
