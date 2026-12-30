@@ -39,6 +39,7 @@ const (
 
 // launcherItem 是浮窗列表里的一行。
 type launcherItem struct {
+	source   *devPlugin
 	kind     launcherKind
 	title    string
 	subtitle string

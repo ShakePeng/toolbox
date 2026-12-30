@@ -80,7 +80,17 @@ func (a *app) translationUnavailable() string {
 	if a == nil || !a.settings.TranslationEnabled {
 		return "划词翻译未开启，请先在功能中心打开"
 	}
+	if p := a.plugins["translate"]; p != nil && p.manifest.Capabilities.Settings {
+		return ""
+	}
 	if len(translationProviders(a.resolvedProviders())) == 0 {
+		for _, p := range a.providers {
+			if p.Enabled && p.Kind == "openai-compatible" {
+				if reason := a.aiUnavailable(); reason != "" {
+					return reason
+				}
+			}
+		}
 		return "请先在功能中心配置并启用至少一个翻译服务"
 	}
 	return ""

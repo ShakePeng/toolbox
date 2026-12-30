@@ -35,7 +35,7 @@ func legacyFixture(t *testing.T, path string) Config {
 	s.LauncherVSCodeCommand = "edit"
 	s.LauncherWebSearchEnabled = true
 	s.LauncherWebSearchEngines = []LauncherSearchEngine{{ID: "custom", Command: "lookup", URL: "https://example.org/?q=%s"}}
-	s.AISuppliers = []AISupplier{{ID: "test", Models: []string{"test"}, Enabled: true}}
+	s.LegacyAISuppliers = json.RawMessage(`[{"id":"test"}]`)
 	s.LightTheme = true
 	s.HasCompletedOnboarding = true
 	if err := saveConfig(path, cfg); err != nil {
@@ -62,6 +62,10 @@ func TestUpgradeConfig(t *testing.T) {
 	}
 	got, err := loadVersionedConfig(path, true)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// RawMessage 保留落盘时的缩进，按原始文件比较旧供应商数据。
+	if err := json.Unmarshal(raw, &old); err != nil {
 		t.Fatal(err)
 	}
 	old.SchemaVersion = configSchemaVersion

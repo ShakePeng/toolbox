@@ -2,10 +2,14 @@ package main
 
 import (
 	"github.com/egoist/mygo/ui"
+	"slices"
 )
 
 // providerDraft 是 Provider 编辑弹窗的工作副本。
 type providerDraft struct {
+	suppliers      []supplierInfo
+	loading        bool
+	loadErr        string
 	idx            int
 	ID             string
 	Name           string
@@ -61,28 +65,14 @@ func (a *app) openProvider(i int) {
 	a.configModal = ""
 	d := newDraft(i, a.providers[i])
 	if d.Kind == "openai-compatible" {
-		a.ensureDraftSupplier(d)
+		a.loadSuppliers(d)
 	}
 	a.draft = d
 }
 
-// enabledAISuppliers 返回可以在翻译里使用的 AI 供应商。
-func (a *app) enabledAISuppliers() []AISupplier {
-	if a == nil {
-		return nil
-	}
-	var out []AISupplier
-	for _, supplier := range a.settings.AISuppliers {
-		if supplier.Enabled {
-			out = append(out, supplier)
-		}
-	}
-	return out
-}
-
 // ensureDraftSupplier 校正草稿里的供应商和模型，保证下拉有合法选中值。
 func (a *app) ensureDraftSupplier(d *providerDraft) {
-	suppliers := a.enabledAISuppliers()
+	suppliers := d.suppliers
 	if len(suppliers) == 0 {
 		d.SupplierID = ""
 		return
@@ -91,6 +81,9 @@ func (a *app) ensureDraftSupplier(d *providerDraft) {
 	for _, supplier := range suppliers {
 		if supplier.ID == d.SupplierID {
 			valid = true
+			if !slices.Contains(supplier.Models, d.Model) {
+				d.Model = ""
+			}
 			if d.Model == "" && len(supplier.Models) > 0 {
 				d.Model = supplier.Models[0]
 			}
@@ -186,7 +179,7 @@ func (a *app) providerModal(c *ui.Context) {
 					// 提示
 					hint := "空字段表示未配置；已保存的凭据会直接回显。填写新值会覆盖本机配置中的旧值。"
 					if d.Kind == "openai-compatible" {
-						hint = "AI 翻译的地址和密钥在请求时从所选 AI 供应商读取；修改请到「AI供应商」页。"
+						hint = "AI 翻译由 AI 供应商插件执行，密钥由该插件管理。"
 					}
 					ui.Row(c).Padding(12).Radius(10).Background(ui.RGBA(255, 255, 255, 0.04)).Children(func() {
 						ui.Text(c, hint).FontSize(11).TextColor(colTextMuted)
@@ -202,10 +195,11 @@ func (a *app) providerModal(c *ui.Context) {
 					if secondaryBtn(c, "取消").Clicked() {
 						a.closeProvider()
 					}
-					if secondaryBtn(c, "保存并测试").Clicked() {
+					disabled := d.Kind == "openai-compatible" && (d.loading || d.Model == "" || d.SupplierID == "" || a.aiUnavailable() != "" || d.loadErr != "")
+					if secondaryBtn(c, "保存并测试").Disabled(disabled).Clicked() {
 						a.saveProvider(true)
 					}
-					if primaryBtn(c, "保存配置").Clicked() {
+					if primaryBtn(c, "保存配置").Disabled(disabled).Clicked() {
 						a.saveProvider(false)
 					}
 				})
@@ -219,23 +213,66 @@ func (a *app) providerModal(c *ui.Context) {
 }
 
 // aiTranslationFields 是 AI 翻译的配置：从 AI供应商 里选择已启用的供应商
-// 和模型，地址与密钥在发请求前解析。
+// 和模型。
 func (a *app) aiTranslationFields(c *ui.Context, d *providerDraft) {
-	suppliers := a.enabledAISuppliers()
-	if len(suppliers) == 0 {
-		ui.Column(c).Gap(8).Padding(12).Radius(10).
-			Background(ui.RGBA(255, 255, 255, 0.035)).Border(1, colLine).Children(func() {
-			ui.Text(c, "还没有启用的 AI 供应商").FontSize(12).Bold().TextColor(colTextSoft)
-			ui.Text(c, "先到「AI供应商」页添加并启用一个 OpenAI 兼容服务。").
-				FontSize(11).TextColor(colTextMuted)
-			if ghostBtn(c, "去 AI供应商").Clicked() {
-				a.draft = nil
-				a.section = "ai"
+	if reason := a.aiUnavailable(); reason != "" {
+		ui.Text(c, reason).FontSize(13).TextColor(colTextSoft)
+		if a.storeBusy == aiSupplierID {
+			return
+		}
+		if project := a.aiDebugTarget(); project != nil {
+			label := "前往插件开发"
+			if project.cancel == nil {
+				label = "调试官方插件"
 			}
-		})
+			if ghostBtn(c, label).Disabled(a.storeBusy != "").Clicked() {
+				a.draft = nil
+				a.featureModal = ""
+				a.section = "custom"
+				if project.cancel == nil {
+					a.pickProject(project.Dir, true)
+				}
+			}
+			return
+		}
+		if a.plugins[aiSupplierID] == nil || a.pluginEnabled(aiSupplierID) {
+			if ghostBtn(c, "前往插件商店").Clicked() {
+				a.draft = nil
+				a.featureModal = ""
+				a.storePage.query = "AI 供应商"
+				if a.plugins[aiSupplierID] != nil {
+					a.storePage.query = "划词翻译"
+				}
+				a.storePage.filter = ""
+				a.section = "store"
+			}
+		} else if ghostBtn(c, "启用 AI 供应商").Clicked() {
+			a.setPluginEnabled(aiSupplierID, true)
+			a.loadSuppliers(d)
+		}
 		return
 	}
-
+	if d.loading {
+		ui.Text(c, "正在读取供应商…")
+		return
+	}
+	suppliers := d.suppliers
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		if ghostBtn(c, "管理供应商").Clicked() {
+			a.openPlugin(a.plugins[aiSupplierID], nil)
+		}
+		if ghostBtn(c, "刷新列表").Clicked() {
+			a.loadSuppliers(d)
+		}
+	})
+	if d.loadErr != "" {
+		ui.Text(c, d.loadErr).TextColor(colDanger)
+		return
+	}
+	if len(suppliers) == 0 {
+		ui.Text(c, "还没有启用的 AI 供应商").FontSize(12)
+		return
+	}
 	names := make([]string, 0, len(suppliers))
 	current := ""
 	for _, supplier := range suppliers {
@@ -271,7 +308,7 @@ func (a *app) aiTranslationFields(c *ui.Context, d *providerDraft) {
 	ui.Column(c).Gap(8).Children(func() {
 		ui.Text(c, "模型").FontSize(11).TextColor(colTextSoft)
 		if len(models) == 0 {
-			ui.Text(c, "这个供应商还没有模型，先到「AI供应商」页获取模型。").
+			ui.Text(c, "这个供应商还没有模型，请在 AI 供应商插件中获取模型。").
 				FontSize(11).TextColor(colTextMuted)
 			return
 		}

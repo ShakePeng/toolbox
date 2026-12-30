@@ -45,10 +45,12 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 	changed := false
 	for _, m := range list {
 		keyword := pluginKeywordFor(a.settings, m)
+		project := m.ID == "vscode" || m.ID == "trae" || m.ID == "fork"
+
 		custom := a.custom.items[m.ID]
 		isCustom := custom.Dir != "" && m.Entry == custom.Runtime().Entry || a.debugging(m.ID) && strings.HasPrefix(m.ID, "custom-")
 		// 自定义插件允许同名，冲突时只注册用户选择的触发词。
-		conflict := a.imageCompressCommandConflict(keyword) != "" || keyword != "" && strings.EqualFold(keyword, a.imageCompressCommand()) || keyword != "" && !isCustom && a.isBuiltinCommand(m.Name)
+		conflict := !project && a.imageCompressCommandConflict(keyword) != "" || keyword != "" && strings.EqualFold(keyword, a.imageCompressCommand()) || keyword != "" && !isCustom && a.isBuiltinCommand(m.Name)
 		if a.plugins[m.ID] != nil || (m.Type == "" && !nativeTool(m.ID) && conflict) {
 			log.Printf("开发插件 %s 标识或触发词冲突", m.ID)
 			continue
@@ -56,7 +58,7 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 		p := old[m.ID]
 		if p == nil || !reflect.DeepEqual(p.manifest, m) {
 			child, stop := context.WithCancel(ctx)
-			p = &devPlugin{manifest: m, process: plugin.Process{ID: m.ID, Path: m.Entry, Development: slices.ContainsFunc(a.devManifests, func(d sdk.Manifest) bool { return d.ID == m.ID })}, ctx: child, stop: stop}
+			p = &devPlugin{manifest: m, process: plugin.Process{RecycleIdle: m.Capabilities.Search, ID: m.ID, Path: m.Entry, Development: slices.ContainsFunc(a.devManifests, func(d sdk.Manifest) bool { return d.ID == m.ID })}, ctx: child, stop: stop}
 			if a.logs != nil {
 				p.process.DebugLog = p.process.Development
 				p.process.TemporaryDebug = a.logs.debugging
@@ -78,7 +80,7 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 			names = names[:1]
 		}
 		a.pluginCommands = append(a.pluginCommands, builtinCommand{
-			ID: builtinCommandID("plugin-" + m.ID), AcceptsText: m.AcceptsText, Names: names, Title: m.Name, Desc: m.Description, Icon: "launcher", Tool: "plugin-" + m.ID,
+			ID: builtinCommandID("plugin-" + m.ID), AcceptsText: m.AcceptsText || m.Capabilities.AcceptsText || m.Capabilities.Search, Names: names, Title: m.Name, Desc: m.Description, Icon: "launcher", Tool: "plugin-" + m.ID,
 			Run: func(s *launcherSession, arg string) error {
 				if p.manifest.SelectionCount > 0 && s.summonedFromFileManager {
 					a.openSelectionPlugin(p, s.fileManagerWindow)
@@ -162,6 +164,10 @@ func (a *app) openPlugin(p *devPlugin, args []string) {
 		return
 	}
 
+	if p.manifest.Capabilities.Search && p.manifest.Capabilities.Settings {
+		a.pluginAction(p, "settings")
+		return
+	}
 	a.callPlugin(p, sdk.Command{Action: "open", Light: a.settings.LightTheme, Args: args})
 }
 
@@ -174,11 +180,28 @@ func (a *app) callPlugin(p *devPlugin, cmd sdk.Command) {
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 		defer cancel()
-		_, err := p.process.Call(ctx, cmd)
+		reply, err := p.process.Call(ctx, cmd)
 		a.win.Update(func() {
 			p.pending--
 			if a.plugins[p.manifest.ID] != p || p.ctx.Err() != nil {
 				return
+			}
+			if err == nil && p.manifest.ID == "web-search" && p.manifest.Capabilities.Search && (cmd.Action == "settings" || cmd.Action == "status" || cmd.Action == "execute") {
+				if !slices.Equal(a.settings.WebAliases, reply.Aliases) {
+					a.settings.WebAliases = append([]string{}, reply.Aliases...)
+					if err := a.persist(); err != nil {
+						a.notify(err.Error())
+					}
+				}
+				if reply.Visible {
+					time.AfterFunc(time.Second, func() {
+						a.win.Update(func() {
+							if a.plugins["web-search"] == p && !a.quitting && a.storeBusy != "web-search" {
+								a.callPlugin(p, sdk.Command{Action: "status"})
+							}
+						})
+					})
+				}
 			}
 			if a.isCustom(p.manifest.ID) {
 				delete(a.custom.failures, p.manifest.ID)
@@ -217,7 +240,9 @@ func (a *app) pluginEnabled(id string) bool {
 
 // setPluginEnabled 写入通用插件开关并保存；启用时删除记录保持配置精简。
 func (a *app) setPluginEnabled(id string, on bool) {
-	if on {
+	if sw := a.pluginSwitch(id); sw != nil {
+		*sw = on
+	} else if on {
 		delete(a.settings.PluginEnabled, id)
 	} else {
 		if a.settings.PluginEnabled == nil {
@@ -238,11 +263,28 @@ func pluginKeywordFor(s Settings, m sdk.Manifest) string {
 	if kw, ok := s.PluginKeywords[m.ID]; ok {
 		return strings.TrimSpace(kw)
 	}
+	if m.Capabilities.Search {
+		var legacy string
+		switch m.ID {
+		case "vscode":
+			legacy = s.LauncherVSCodeCommand
+		case "fork":
+			legacy = s.LauncherForkCommand
+		case "trae":
+			legacy = s.LauncherTraeCommand
+		}
+		if strings.TrimSpace(legacy) != "" {
+			return strings.TrimSpace(legacy)
+		}
+	}
 	return m.Keyword
 }
 
 // pluginKeyword 返回插件当前生效的启动器触发词。
 func (a *app) pluginKeyword(id string) string {
+	if p := a.plugins[id]; p != nil && p.manifest.Capabilities.Search {
+		return pluginKeywordFor(a.settings, p.manifest)
+	}
 	switch id {
 	case "image-compress":
 		return a.imageCompressCommand()
@@ -302,6 +344,14 @@ func (a *app) pluginKeywordConflict(id, keyword string) string {
 		if id != other && strings.EqualFold(keyword, a.pluginKeyword(other)) {
 			return "“" + keyword + "”已被其他功能触发词占用"
 		}
+	}
+	if p := a.plugins["web-search"]; p != nil && p.manifest.Capabilities.Search {
+		for _, alias := range a.searchAliases() {
+			if strings.EqualFold(alias, keyword) {
+				return "触发词已被网页搜索占用"
+			}
+		}
+		return ""
 	}
 	for _, eng := range a.settings.LauncherWebSearchEngines {
 		if strings.EqualFold(strings.TrimSpace(eng.Command), keyword) {

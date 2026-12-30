@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"runtime"
 	"strings"
 )
@@ -35,6 +36,7 @@ type HotkeySettings struct {
 
 // Settings 是应用级设置，对应原 AppSettings。
 type Settings struct {
+	WebAliases         []string       `json:"webAliases"`
 	LightTheme         bool           `json:"lightTheme"`
 	QuitOnMainClose    bool           `json:"quitOnMainClose"`
 	SchemaVersion      int            `json:"schemaVersion"`
@@ -60,9 +62,8 @@ type Settings struct {
 	// 的搜索地址，可以添加多个；默认关闭。
 	LauncherWebSearchEnabled bool                   `json:"launcherWebSearchEnabled"`
 	LauncherWebSearchEngines []LauncherSearchEngine `json:"launcherWebSearchEngines"`
-	// AISuppliers 是独立于翻译插件的 AI 供应商配置，目前只做管理。
-	// 每个供应商是 OpenAI 兼容服务，需要 Base URL、API Key 和模型列表。
-	AISuppliers []AISupplier `json:"aiSuppliers"`
+	// 旧版配置仅原样保留，不用于插件，也不迁移。
+	LegacyAISuppliers json.RawMessage `json:"aiSuppliers,omitempty"`
 	// ImageCompress 保存图片压缩窗口的引擎、参数和 TinyPNG 凭据。
 	ImageCompress ImageCompressSettings `json:"imageCompress"`
 	TargetLang    string                `json:"targetLang"`
@@ -136,17 +137,6 @@ func defaultImageCompressSettings() ImageCompressSettings {
 	}
 }
 
-// AISupplier 是一个 OpenAI 兼容的 AI 供应商。API Key 和翻译凭据一样
-// 目前明文保存在 config.json。
-type AISupplier struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	BaseURL string   `json:"baseUrl"`
-	APIKey  string   `json:"apiKey"`
-	Models  []string `json:"models"`
-	Enabled bool     `json:"enabled"`
-}
-
 // Provider 是一个翻译服务配置，对应原 ProviderConfig / ProviderView。
 // 凭据暂时写在本地 config.json（原版用系统钥匙串，后续阶段再迁移到 mygo.App 的 secrets）。
 type Provider struct {
@@ -160,8 +150,7 @@ type Provider struct {
 	Description    string            `json:"description"`
 	Credentials    map[string]string `json:"credentials"`
 	UseSystemProxy bool              `json:"useSystemProxy"`
-	// SupplierID 是 AI 翻译选择的 AI 供应商，地址和密钥在请求前从
-	// AISuppliers 解析，不再冗余存在 Provider 里。
+	// SupplierID 是 AI 翻译选择的 AI 供应商，地址和密钥由插件管理。
 	SupplierID string `json:"supplierId"`
 }
 
@@ -171,10 +160,6 @@ type Config struct {
 	Settings      Settings   `json:"settings"`
 	Providers     []Provider `json:"providers"`
 }
-
-// defaultOpenAIBaseURL 是内置 OpenAI 服务的默认地址。
-// 用户只填 API Key 时也能直接用；自建/兼容服务可以改成自己的地址。
-const defaultOpenAIBaseURL = "https://api.openai.com/v1"
 
 // defaultHotkeys 按平台给出默认快捷键。
 // Windows/Linux 上 F1 和 Alt+D 是系统/浏览器常用键，注册成全局快捷键会

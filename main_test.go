@@ -227,8 +227,7 @@ func TestMigrateLegacyHotkeys(t *testing.T) {
 	}
 }
 
-// 旧版只填 API Key 的 OpenAI 服务应迁移成 AI 供应商并关联到 AI 翻译。
-func TestMigrateLegacyOpenAIProvider(t *testing.T) {
+func TestAITranslationConfigured(t *testing.T) {
 	if providerConfigured(Provider{Kind: "openai-compatible"}) {
 		t.Fatal("没有选择供应商和模型的 AI 翻译不应判定为已配置")
 	}
@@ -236,35 +235,6 @@ func TestMigrateLegacyOpenAIProvider(t *testing.T) {
 		t.Error("选好供应商和模型后应判定为已配置")
 	}
 
-	cfg := defaultConfig()
-	cfg.SchemaVersion = 8
-	cfg.Providers = []Provider{{
-		ID:          "openai",
-		Kind:        "openai-compatible",
-		Credentials: map[string]string{"apiKey": "k"},
-		Model:       "gpt-4o",
-	}}
-	migrateConfig(&cfg)
-	p := cfg.Providers[0]
-	if p.SupplierID == "" || p.BaseURL != "" || len(p.Credentials) != 0 {
-		t.Errorf("应改为引用 AI 供应商并清掉旧地址/密钥：%+v", p)
-	}
-	if !p.Configured {
-		t.Error("迁移后应判定为已配置")
-	}
-	if p.Name != "AI 翻译" {
-		t.Errorf("旧版名称应改成 AI 翻译，实际 %q", p.Name)
-	}
-	var supplier AISupplier
-	for _, s := range cfg.Settings.AISuppliers {
-		if s.ID == p.SupplierID {
-			supplier = s
-		}
-	}
-	if supplier.BaseURL != defaultOpenAIBaseURL || supplier.APIKey != "k" ||
-		len(supplier.Models) != 1 || supplier.Models[0] != "gpt-4o" {
-		t.Errorf("供应商应继承旧地址、密钥和模型：%+v", supplier)
-	}
 }
 
 // 目标语言显示名与代码可互转。
@@ -461,7 +431,7 @@ func TestShouldShowMainOnLaunch(t *testing.T) {
 }
 
 // 功能中心要把启动器摆在最前面；划词翻译、截图标注与启动项一样是可展开
-// 的卡片，AI 供应商与应用更新卡片已移除（各自的入口在侧栏和设置页）。
+// 的卡片，未安装 AI 供应商时不展示对应卡片。
 func TestOverviewShowsLauncherHero(t *testing.T) {
 	a := newTestApp()
 	a.settings.HasCompletedOnboarding = true

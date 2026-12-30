@@ -56,7 +56,15 @@ func PermissionLabel(name string) string {
 }
 
 // Manifest 的空类型兼容原生插件，配置型插件只声明宿主支持的能力。
+type Capabilities struct {
+	Settings    bool   `json:"settings,omitempty"`
+	QuickAction string `json:"quickAction,omitempty"`
+	Search      bool   `json:"search,omitempty"`
+	AcceptsText bool   `json:"acceptsText,omitempty"`
+}
+
 type Manifest struct {
+	Capabilities   Capabilities   `json:"capabilities,omitzero"`
 	Category       string         `json:"category,omitempty"`
 	Type           string         `json:"type,omitempty"`
 	Label          string         `json:"label,omitempty"`

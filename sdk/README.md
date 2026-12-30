@@ -155,3 +155,23 @@ go mod tidy
 Toolbox 3.2 起，在「插件开发 → 添加项目」选择包含 `manifest.json` 的项目根目录。原生项目需安装 Go 并备好模块依赖。确认信任后，保存源码会自动编译，窗口和任务结束后生效。停止调试恢复安装版，重启需再次确认。移除项目只解除关联。仅加载可信源码，插件以当前用户权限运行。
 
 完整步骤见插件仓库 README。
+
+### 管道回复数据
+
+`sdk.Reply.Data` 是可选 JSON 数据，未设置时省略，协议版本仍为 1。宿主仅处理约定操作的回复，不接受任意跨插件调用。官方划词翻译通过宿主向 AI 供应商请求翻译，不接收供应商 API Key。
+
+## Toolbox 3.2 原生插件能力
+
+开发中的 SDK 在清单中支持可选的 `capabilities`。使用这些能力时请设置 `minHostVersion` 为 `3.2.0`。已发布的 SDK v0.1.2 没有新增的 Go 字段，开发时使用仓库内同步的 SDK。
+
+```json
+{
+  "minHostVersion": "3.2.0",
+  "capabilities": {"settings": true, "quickAction": "打开工具", "search": true}
+}
+```
+
+- 齿轮弹框由宿主管理触发词、快捷键。声明 `settings` 后，插件响应同名命令，自行打开原生设置窗口并保存配置。声明 `quickAction` 后，按钮使用该字符串，点击发送同名命令。
+- 声明 `search` 后，输入完整触发词和空格会发出 `search`，`Args[0]` 为查询文本。返回 `Reply.Results`，每项包含临时标识 `ID`、标题 `Title` 和可选说明 `Subtitle`。用户选中后收到 `execute`，按 `Args[0]` 在当前结果中查找。不要将传入标识直接作为系统命令。
+- 只需要接收文本的插件可以声明 `acceptsText`，继续通过 `open` 接收参数。兼容原有顶层字段。
+- 设置和任务运行期间，`status` 必须准确报告 `Visible` 与 `Busy`。搜索进程连续空闲五分钟后由宿主检查并回收。通过 `theme` 同步外观。

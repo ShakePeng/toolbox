@@ -7,10 +7,10 @@
 Toolbox 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生桌面工具箱（无 webview、无前端框架），发布 macOS（Apple Silicon）与 Windows 两个平台。2.0 起启动器是主入口：应用只驻留托盘，快捷键唤起浮窗，应用和内置命令都从这里执行，主窗口降级为「功能中心」设置界面。
 
 - **启动器**：按快捷键唤起搜索浮窗，按名称筛选已安装应用，上下键切换、回车打开。
-- **内置命令**（`launcher_commands.go` 一张表驱动）：重建索引、AI供应商、设置、检查更新、退出。
+- **内置命令**（`launcher_commands.go` 一张表驱动）：重建索引、设置、检查更新、退出。
 - **图片压缩**（`image_compress*.go`）：`tiny` 唤起独立可拖动窗口，批量本地压缩 PNG / JPEG / WebP，或走 TinyPNG 云；支持另存、确认后覆盖和 ZIP 打包。
 - **截图标注**（`plugins/screenshot` 插件提供，宿主只转发调用、不保留内置实现）：冻结整屏 → 框选 → 矩形/椭圆/直线/箭头/画笔/文字/马赛克标注 → 复制、保存 PNG 或贴图。只走独立快捷键 + 托盘入口，不是启动器命令。截图覆盖层、悬停选窗、标注和贴图窗口都在插件仓库的 `plugins/screenshot`。
-- **划词翻译**：在任意应用选中文本，按快捷键读取选区，并发请求百度、Google 和「AI 翻译」（从 AI供应商 里选择模型），在浮窗里并排对照。只走快捷键 + 托盘入口；功能中心另有「翻译剪贴板」按钮走 `translateText`，不读选区。
+- **划词翻译**：在任意应用选中文本，按快捷键读取选区，并发请求百度、Google 和「AI 翻译」（从 AI 供应商插件里选择模型），在浮窗里并排对照。只走快捷键 + 托盘入口；功能中心另有「翻译剪贴板」按钮走 `translateText`，不读选区。
 
 V3 宿主业务保留在根目录 `main` 包，`internal/plugin` 管理进程和开发目录监听，`sdk/` 为独立 Go Module（`github.com/ShakePeng/toolbox/sdk`，本地用 replace 指向 `./sdk`），测试需单独执行。界面文案、代码注释、提交信息统一用中文。
 
@@ -96,13 +96,13 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 - 控件几何在输入回调里通过 `handle.Bounds(c)` 读，不要捕获元素再查询。
 - `ui.Cmd` 在 macOS 是 Command，在 Windows/Linux 等于 Ctrl；`hotkey.go` 里专门避免非 macOS 输出 `Cmd`，否则会被解析成 Win 键导致注册失败。
 
-主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 由 `visibleSections` 提供，包含功能中心、插件商店、插件开发、AI供应商、运行日志和设置；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
+主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 由 `visibleSections` 提供，包含功能中心、插件商店、插件开发、运行日志和设置；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
 
 功能中心（`overviewSection`）依次展示标题、启动器快捷键与打开按钮（`launcherHero`）、首次引导（`welcomeCard`）、功能卡片（`homeFeaturesGroup`）。标题旁的感叹号按钮打开内置命令弹窗（`commandsModal`）。
 
 `homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、翻译服务列表和「翻译剪贴板」；截图是快捷键和「立即截图」按钮，屏幕录制权限由截图插件自己检查和申请，宿主不再显示这一项权限条；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus`）常显在描述下面一行小字。
 
-功能中心没有 AI 供应商和应用与更新卡片（入口分别是侧栏和设置页）。顶部弹窗包括启动器快捷键和内置命令，由 `app.configModal`（空 | `launcher-hotkey` | `commands`）驱动，`openConfigModal` 统一入口；功能设置弹框由 `app.featureModal`（空 | 功能 id）驱动，`openFeatureModal(id)` 是统一入口（翻译浮窗的「打开设置」走这里）。弹框都挂在根视图、内容区之外，并且**渲染顺序即层级**：`featureModalView` 必须排在 `providerModal` 前面，否则从翻译设置里打开的供应商编辑弹框会被压在下层点不到。
+AI 供应商安装后在功能中心展示，应用更新入口在设置页。顶部弹窗包括启动器快捷键和内置命令，由 `app.configModal`（空 | `launcher-hotkey` | `commands`）驱动，`openConfigModal` 统一入口；功能设置弹框由 `app.featureModal`（空 | 功能 id）驱动，`openFeatureModal(id)` 是统一入口（翻译浮窗的「打开设置」走这里）。弹框都挂在根视图、内容区之外，并且**渲染顺序即层级**：`featureModalView` 必须排在 `providerModal` 前面，否则从翻译设置里打开的供应商编辑弹框会被压在下层点不到。
 
 响应式规则：窗口宽 `<980` 视为紧凑（侧栏 188、内边距 24），内容宽度封顶 1120；设置弹框共用 `settingsHeader`，常规设置项用 `settingsRow` 左侧标签、右侧控件，长列表在弹框内滚动。主题在「设置 → 外观」切换，`Settings.LightTheme` 默认关闭。设置弹框继承当前窗口主题，组件统一使用 `theme.go` 的色板。截图蒙层保留独立深色主题。
 
@@ -110,11 +110,11 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 - 配置路径是 `mygo.App.Path(PathUserData)/config.json`，模型在 `model.go`（camelCase，对齐原 Tauri 项目的配置结构），读写与迁移在 `config.go`。
 - `loadConfig`：文件不存在时写默认配置；解析失败回退默认值并记录 `loadErr`，不阻塞启动。
-- `migrateConfig` 负责：补 `schemaVersion`、补默认快捷键、非 macOS 去掉旧版误录的 `Cmd`、补 `TargetLang`、补 OpenAI 默认 Base URL、重算 `Configured`。迁移必须逐级判断：v1→v2 给启动器搜索源补 `true`，v2→v3 给 VSCode 命令补 `code`，v3→v4 给 Fork 命令补 `fork`，v4→v5 给 Trae 命令补 `trae`；v5→v6 只新增网页搜索字段、v6→v7 只新增 AI 供应商字段，零值即可；v8→v9 把旧 OpenAI 翻译配置迁成 AI 供应商，v9→v10 把启动器变主入口（补 `Hotkeys.Launcher`、打开截图/翻译、老用户标记已完成引导），v10→v11 新增图片压缩默认值（本地引擎、JPEG/WebP 质量 80、PNG 优化、最长边 0），v11→v12 只给图片压缩补独立开关并默认打开、保留已有参数，v12→v13 把 PNG 的 `pngOptimize` 勾选框换成 0–6 的 `pngLevel`（勾选过映射 6、未勾选映射 0，旧字段读进 `LegacyPNGOptimize` 后清空），v13→v14 补图片压缩触发词 `tiny`，v14→v15 把 `pngLossy` 补成开启（老配置只做过无损压缩，切图基本压不动），v15→v16 给 `cloudConcurrency`（云端并发张数）补默认值 3，v16→v17 给 `quotaRefreshHours`（额度刷新间隔）补默认值 6（v17 之后该字段的 0 是用户主动关闭，只有迁移能补默认），这些判断都必须在统一改写 schemaVersion 之前。不能统一用 `< configSchemaVersion`，否则 v2 用户显式关闭的搜索源会被覆盖。`LauncherEnabled` 字段已删除，启动器不可关闭。`persist()` 必须写 `configSchemaVersion`。
+- `migrateConfig` 负责：补 `schemaVersion`、补默认快捷键、非 macOS 去掉旧版误录的 `Cmd`、补 `TargetLang`、重算 `Configured`。迁移必须逐级判断：v1→v2 给启动器搜索源补 `true`，v2→v3 给 VSCode 命令补 `code`，v3→v4 给 Fork 命令补 `fork`，v4→v5 给 Trae 命令补 `trae`；v5→v6 只新增网页搜索字段、v6→v7 只新增 AI 供应商字段，零值即可；v9→v10 把启动器变主入口（补 `Hotkeys.Launcher`、打开截图/翻译、老用户标记已完成引导），v10→v11 新增图片压缩默认值（本地引擎、JPEG/WebP 质量 80、PNG 优化、最长边 0），v11→v12 只给图片压缩补独立开关并默认打开、保留已有参数，v12→v13 把 PNG 的 `pngOptimize` 勾选框换成 0–6 的 `pngLevel`（勾选过映射 6、未勾选映射 0，旧字段读进 `LegacyPNGOptimize` 后清空），v13→v14 补图片压缩触发词 `tiny`，v14→v15 把 `pngLossy` 补成开启（老配置只做过无损压缩，切图基本压不动），v15→v16 给 `cloudConcurrency`（云端并发张数）补默认值 3，v16→v17 给 `quotaRefreshHours`（额度刷新间隔）补默认值 6（v17 之后该字段的 0 是用户主动关闭，只有迁移能补默认），这些判断都必须在统一改写 schemaVersion 之前。不能统一用 `< configSchemaVersion`，否则 v2 用户显式关闭的搜索源会被覆盖。`LauncherEnabled` 字段已删除，启动器不可关闭。`persist()` 必须写 `configSchemaVersion`。
 - 写入是原子的：先写 `.tmp` 再 `rename`，权限 `0600`。
 - **设置弹窗没有保存按钮**，快捷键、目标语言、开关等改动立刻 `persist()`；测试 `TestManualSaveButtonsRemoved` 会守住这个约定。
-- **翻译凭据和 AI 供应商的 API Key 目前明文存在 config.json**（原版用系统钥匙串），代码注释已标为后续迁移项。新增字段时不要假设已有加密。
-- `AISuppliers` 是独立于翻译插件的供应商列表（OpenAI 兼容：名称、Base URL、API Key、模型列表、启用状态），配置结构在 `model.go`，页面与弹窗在 `ai_suppliers.go`。添加/编辑共用 `aiSupplierModal`；模型通过 `GET {BaseURL}/models` 获取后多选（`fetchAISupplierModels` 是包级变量，测试可替换），也支持手动添加；请求使用 `newHTTPClient(false)` + Bearer API Key，超时 15s。划词翻译的「AI 翻译」通过 `Provider.SupplierID + Model` 引用这里的供应商和模型，发送请求前由 `resolveProvider` 填入 Base URL 与 API Key；供应商被删除或停用后该服务自动变为未配置。
+- 百度和 Google 凭据保存在宿主 config.json，新版 AI 供应商密钥明文保存在插件自己的 suppliers.json。旧版 aiSuppliers 字段只保留原始数据，不迁移。
+- AI 供应商由官方插件 `ai-supplier` 管理，触发词默认 `ai`。宿主 `ai_bridge.go` 只读取启用的供应商 ID、名称及模型列表。安装、卸载和更新时按常驻窗口检查任务，不能自动恢复该插件。
 
 ### 截图（插件）
 
@@ -135,7 +135,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 **请求**（`translate.go`）：
 
-- `translationProviders` 只保留 `Enabled && Configured` 的服务；AI 翻译要求选好 `SupplierID` 和模型，地址/密钥在 `resolvedProviders()` 里从供应商解析。v8→v9 迁移会把旧版直接填写 Base URL/API Key 的 OpenAI 配置自动迁成一个 AI 供应商。
+- 只转发声明了 ai 权限的官方划词翻译发起的 AI 请求。宿主用匿名管道转发原文、目标语言和译文进度，不给翻译插件传供应商地址或密钥。
 - `translateAll` 并发请求，结果顺序与配置一致，单个失败不影响其他服务，超时 15s。
 - 接口地址（`baiduEndpoint`、`googleEndpoint`）是包级变量，测试用 `httptest` 替换。
 - `newHTTPClient` 默认 `Proxy = nil`，仅当服务开启「走系统代理」时接入 `netproxy.Proxy`。
@@ -265,12 +265,12 @@ V3 以本节为准。宿主在 `native_tools.go` 转发调用。三个保留 ID 
 
 - UI 测试用 `ui.NewTester(view, w, h)`，可 `HasText`、`Click`、模拟输入/快捷键并多次 `Frame()`。断言依赖系统中文字体，所以 CI 的 test job 固定在 `macos-latest`。
 - 截图相关测试（`capture_hover_test.go`、`marks_test.go`、`pin_test.go` 等）已随实现迁到插件仓库 `plugins/screenshot`；宿主用 `TestNativeToolRegistration` 等覆盖截图入口的注册与移除。
-- `render_test.go` 只在 `RENDER=1` 时运行，把功能中心（含翻译/截图/启动项展开态）、启动器快捷键弹窗、AI供应商、设置页、启动器浮窗和图片压缩窗口渲染成 PNG 到系统临时目录的 `toolbox_render`，用于人工核对布局，不参与 CI。
+- `render_test.go` 只在 `RENDER=1` 时运行，把功能中心（含翻译/截图/启动项展开态）、启动器快捷键弹窗、设置页、启动器浮窗和图片压缩窗口渲染成 PNG 到系统临时目录的 `toolbox_render`，用于人工核对布局，不参与 CI。
 - 翻译测试用 `httptest`，不访问真实接口；覆盖语言判断、Provider 过滤、百度错误码等。
 - 启动器测试分四层：`launcher_search_test.go` 覆盖评分/过滤/排序；`launcher_index_test.go` 用临时目录验证跳过规则、深度和上限；`launcher_projects_test.go` 覆盖「命令 + 空格」解析、下一级目录扫描和项目过滤；`launcher_test.go` 用 `ui.NewTester` 渲染浮窗，并注入假应用/文件/项目和 `launchApp`/`openPath`/`launchProject`，不启动真实应用。
 - `vscode_test.go` / `trae_test.go` 覆盖未知命令探测、shim 不覆盖已有文件、Windows 安装路径、缺失项目目录和项目模式；不会真的启动编辑器。
 - `websearch_test.go` 覆盖 URL 编码、触发词解析与补全、冲突校验、预设增删和占位符校验；打开浏览器通过注入函数断言，不会真的启动浏览器。
-- `ai_suppliers_test.go` 覆盖模型列表解析、保存校验、编辑/删除和页面渲染；保存测试把 `configPath` 指到临时目录，不写用户配置。
+- 供应商界面和服务测试在插件仓库的 `plugins/ai-supplier`。宿主通过 `provider_test.go` 和 `plugins_test.go` 验证配置和入口。
 - `image_compress*_test.go` 覆盖三种格式的真实编解码/缩放、无损索引色、有损量化（调色板不超过 256 色且透明区保持透明）、TinyPNG 轮换与缩放转换（httptest）、另存重名、覆盖校验与回滚、ZIP 安全命名和窗口渲染；`tinyRename` 注入覆盖失败，不真实请求云端。额度探测用 `httptest` 断言只发一次 POST、不下载 output（output 故意写成不可达地址）、缺 `Compression-Count` 报错；刷新时机测 `quotaRefreshDue()` 这个纯判断（间隔 0 / 本地模式 / 无 Key / 未到期 / 已过期），不驱动真实网络。
 - Windows 专属代码在单独的 `windows-latest` job 运行，macOS 的测试覆盖不到。
 - 改动共享状态时加 `-race`；改 UI 行为时优先补 Tester 测试。

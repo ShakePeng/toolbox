@@ -41,7 +41,13 @@ func pluginIcon(c *ui.Context, svg *ui.SVG, size float32) {
 }
 
 // 商店只展示官方索引和安装记录。
+type storeBatch struct {
+	items   []store.Plugin
+	current int
+	failed  []string
+}
 type storeView struct {
+	batch        *storeBatch
 	icons        map[string]*ui.SVG
 	ctx          context.Context
 	manager      store.Manager
@@ -62,14 +68,22 @@ func (v *storeView) key() string {
 
 // 提醒覆盖全部已安装插件，不受当前搜索和分类筛选影响。
 func (v *storeView) hasUpdates() bool {
-	for _, item := range v.catalog.Plugins {
-		current := v.installed[item.ID].Current
-		if current.ID != "" && item.APIVersion == sdk.APIVersion &&
-			store.Newer(item.Version, current.Version) && v.manager.Verify(item) == nil {
-			return true
+	return slices.ContainsFunc(v.catalog.Plugins, v.canUpdate)
+}
+
+func (v *storeView) canUpdate(item store.Plugin) bool {
+	current := v.installed[item.ID].Current
+	return current.ID != "" && item.APIVersion == sdk.APIVersion && store.Newer(item.Version, current.Version) && v.manager.Verify(item) == nil
+}
+
+func (a *app) updateCandidates(view *storeView) []store.Plugin {
+	var items []store.Plugin
+	for _, item := range view.catalog.Plugins {
+		if view.canUpdate(item) && !a.debugging(item.ID) {
+			items = append(items, item)
 		}
 	}
-	return false
+	return items
 }
 
 func (a *app) initStore() {
@@ -122,7 +136,7 @@ func (a *app) scheduleStoreRefresh(delay time.Duration) {
 			if a.quitting || ctx.Err() != nil || view.refreshing {
 				return
 			}
-			if a.storeBusy != "" {
+			if a.storeBusy != "" || view.batch != nil {
 				view.refreshTimer.Reset(5 * time.Minute)
 				return
 			}
@@ -164,7 +178,77 @@ type pluginConfirmation struct {
 	remove bool
 }
 
+func (a *app) batchConfirmModal(c *ui.Context, view *storeView) {
+	b := view.batch
+	open := true
+	ui.Modal(c, &open, func() {
+		ui.Column(c).Width(460).Gap(14).Children(func() {
+			ui.Text(c, fmt.Sprintf("更新 %d 个插件？", len(b.items))).FontSize(18).Bold()
+			_, h := c.Size()
+			ui.Scroll(c.Key("batch-updates")).MaxHeight(h - 220).Children(func() {
+				ui.Column(c).Gap(12).Children(func() {
+					for _, item := range b.items {
+						old := view.installed[item.ID].Current
+						ui.Column(c).Gap(6).Background(colBgSoft).Padding(12).Radius(10).Children(func() {
+							ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+								ui.Text(c, item.Name).Grow(1).MinWidth(0).Bold()
+								ui.Text(c, "v"+old.Version+" → v"+item.Version).FontSize(12).TextColor(colTextSoft)
+							})
+							for _, perm := range sdk.Permissions {
+								if slices.Contains(item.Permissions, perm.Name) {
+									label := "权限：" + perm.Label
+									color := colTextMuted
+									if !slices.Contains(old.Permissions, perm.Name) {
+										label = "新增权限：" + perm.Label
+										color = colAccentStr
+									}
+									ui.Text(c, label+" · "+perm.Description).FontSize(12).TextColor(color)
+								}
+							}
+							if item.ReleaseNotes != "" {
+								versionText(c, item.ReleaseNotes)
+							}
+						})
+					}
+				})
+			})
+			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+				if secondaryBtn(c, "取消").Clicked() {
+					open = false
+				}
+				if primaryBtn(c, "确认更新").Disabled(a.storeBusy != "" || view.refreshing || !view.ready).Clicked() {
+					a.nextUpdate(view)
+				}
+			})
+		})
+	})
+	if !open && b.current == 0 {
+		view.batch = nil
+	}
+}
+
+// 每项结束后在主线程接续，沿用单插件的占用检查和安装锁。
+func (a *app) nextUpdate(view *storeView) {
+	b := view.batch
+	if b.current == len(b.items) {
+		view.batch = nil
+		msg := fmt.Sprintf("已更新 %d 个插件", len(b.items)-len(b.failed))
+		if len(b.failed) > 0 {
+			msg += "，未更新：" + strings.Join(b.failed, "、")
+		}
+		a.notify(msg)
+		return
+	}
+	item := b.items[b.current]
+	b.current++
+	a.changePlugin(view, item, false)
+}
+
 func (a *app) storeConfirmModal(c *ui.Context) {
+	if b := a.storePage.batch; b != nil && b.current == 0 {
+		a.batchConfirmModal(c, &a.storePage)
+		return
+	}
 	req := a.storeConfirm
 	if req == nil {
 		return
@@ -236,12 +320,34 @@ func (a *app) changePlugin(view *storeView, item store.Plugin, remove bool) {
 	id := item.ID
 	old := view.installed[id]
 	p := a.plugins[id]
-	if p != nil && p.process.Running() && !nativeTool(id) {
-		a.notify("请先关闭" + item.Name)
+	finish := func(err error) {
+		if err != nil {
+			log.Printf("插件 %s 操作失败：%v", id, err)
+		}
+		if b := view.batch; b != nil && b.current > 0 {
+			if err != nil {
+				b.failed = append(b.failed, item.Name)
+			}
+			a.nextUpdate(view)
+		} else if err != nil {
+			a.notify(err.Error())
+		}
+	}
+	if a.debugging(id) {
+		finish(errors.New("请先停止调试"))
 		return
 	}
-	if !remove && !nativeTool(id) && item.Type == "" && a.plugins[id] == nil && (a.imageCompressCommandConflict(item.Keyword) != "" || strings.EqualFold(item.Keyword, a.imageCompressCommand()) || a.isBuiltinCommand(item.Name)) {
-		a.notify("插件触发词已被占用")
+	resident := nativeTool(id) || id == aiSupplierID || p != nil && (p.manifest.Capabilities.Settings || p.manifest.Capabilities.Search)
+	if p != nil && p.pending > 0 {
+		finish(errors.New("请等待插件请求完成"))
+		return
+	}
+	if p != nil && p.process.Running() && !resident {
+		finish(errors.New("请先关闭" + item.Name))
+		return
+	}
+	if !remove && id != "vscode" && id != "trae" && id != "fork" && !nativeTool(id) && item.Type == "" && a.plugins[id] == nil && (a.imageCompressCommandConflict(item.Keyword) != "" || strings.EqualFold(item.Keyword, a.imageCompressCommand()) || a.isBuiltinCommand(item.Name)) {
+		finish(errors.New("插件触发词已被占用"))
 		return
 	}
 	a.storeBusy = id
@@ -250,7 +356,7 @@ func (a *app) changePlugin(view *storeView, item store.Plugin, remove bool) {
 		next := old
 		var err error
 		// 常驻窗口关闭后进程仍在。先确认没有任务、蒙层或贴图，再释放包文件。
-		if nativeTool(id) && p != nil && p.process.Running() {
+		if resident && p != nil && p.process.Running() {
 			check, cancel := context.WithTimeout(ctx, 4*time.Second)
 			status, e := p.process.Call(check, sdk.Command{Action: "status"})
 			cancel()
@@ -287,9 +393,9 @@ func (a *app) changePlugin(view *storeView, item store.Plugin, remove bool) {
 				a.syncPlugins()
 			}
 			if err != nil {
-				log.Printf("插件 %s 操作失败：%v", id, err)
-				a.notify("插件操作失败：" + err.Error())
+				err = fmt.Errorf("插件操作失败：%w", err)
 			}
+			finish(err)
 		})
 	}()
 }
@@ -408,6 +514,15 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 			a.pickCustom()
 		}
 		ui.Box(c).Width(8)
+		updates := a.updateCandidates(view)
+		updateLabel := "一键更新"
+		if b := view.batch; b != nil && b.current > 0 {
+			updateLabel = fmt.Sprintf("更新中 %d/%d", b.current, len(b.items))
+		}
+		if secondaryBtn(c, updateLabel).MinHeight(34).Height(34).Radius(8).Padding(0, 12).Tooltip("更新所有兼容的已安装商店插件，跳过调试中的插件").Disabled(!view.ready || view.refreshing || a.storeBusy != "" || len(updates) == 0).Clicked() {
+			view.batch = &storeBatch{items: updates}
+		}
+		ui.Box(c).Width(8)
 		label := "刷新插件索引"
 		if view.refreshing {
 			label = "刷新中…"
@@ -426,7 +541,7 @@ func (a *app) storeSection(c *ui.Context, view *storeView) {
 			a.loadStore(view, storeManual)
 		}
 		ui.Box(c).Width(8)
-		ui.TextInput(c.Key(view.key()+"-search"), &view.query).Label("搜索插件").Placeholder("搜索插件名称、ID 或触发词").Width(248).Height(34)
+		ui.TextInput(c.Key(view.key()+"-search"), &view.query).Label("搜索插件").Placeholder("搜索插件名称、ID 或触发词").Width(248).MinWidth(120).Shrink(1).Height(34)
 	})
 	if msg := a.custom.message; msg != "" {
 		ui.Text(c, msg).FontSize(13).TextColor(colDanger)

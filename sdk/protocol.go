@@ -18,7 +18,16 @@ type Command struct {
 	Args    []string
 }
 
+type SearchResult struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+}
+
 type Reply struct {
+	Aliases  []string        `json:"aliases,omitzero"`
+	Results  []SearchResult  `json:"results,omitempty"`
+	Data     json.RawMessage `json:"data,omitempty"`
 	Busy     bool
 	Settings bool
 	Visible  bool

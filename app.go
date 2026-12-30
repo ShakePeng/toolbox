@@ -39,7 +39,7 @@ type app struct {
 
 	loading bool
 	loadErr string
-	section string // overview | ai | settings
+	section string // overview | settings
 
 	settings  Settings
 	providers []Provider
@@ -47,8 +47,6 @@ type app struct {
 	langSel string
 
 	draft     *providerDraft
-	aiDraft   *aiSupplierDraft
-	aiTest    *supplierTest
 	recording string
 	// configModal 记录功能中心顶部打开的弹窗。
 	configModal string
@@ -233,7 +231,6 @@ func (a *app) view(c *ui.Context) {
 			// 供应商编辑弹框，所以它要排在 providerModal 前面。
 			a.featureModalView(c)
 			a.providerModal(c)
-			a.aiSupplierModal(c)
 			a.configModalView(c)
 
 			a.storeConfirmModal(c)
@@ -382,8 +379,6 @@ func (a *app) content(c *ui.Context) {
 						a.storeSection(c, &a.storePage)
 					case "custom":
 						a.customSection(c)
-					case "ai":
-						a.aiSection(c)
 					case "settings":
 						a.settingsSection(c)
 					default:
@@ -514,7 +509,7 @@ func (a *app) providerList(c *ui.Context) {
 			ui.Column(c).Grow(1).Gap(4).Children(func() {
 				ui.Text(c, p.Name).FontSize(14).Bold()
 				state, proxy := "待配置", "直连"
-				if p.Configured {
+				if a.resolveProvider(*p).Configured {
 					state = "已配置"
 				}
 				if p.UseSystemProxy {
@@ -760,7 +755,6 @@ func (a *app) visibleSections() []sectionItem {
 	items := []sectionItem{{"overview", "功能中心", "home"}, {"store", "插件商店", "store"}}
 	items = append(items,
 		sectionItem{"custom", "插件开发", "folder"},
-		sectionItem{"ai", "AI供应商", "provider"},
 		sectionItem{"logs", "运行日志", "file"},
 		sectionItem{"settings", "设置", "settings"},
 	)

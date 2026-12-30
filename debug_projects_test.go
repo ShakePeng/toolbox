@@ -64,3 +64,31 @@ func TestV18DebugMigration(t *testing.T) {
 		t.Fatal("备份数量错误")
 	}
 }
+
+func TestAITranslationDebugTarget(t *testing.T) {
+	a := newTestApp()
+	p := &debugProject{ID: aiSupplierID, Name: "AI 供应商", cancel: func() {}}
+	tr := &debugProject{ID: "translate", Name: "划词翻译"}
+	a.projects = map[string]*debugProject{p.key(): p, tr.key(): tr}
+	a.plugins[p.key()] = &devPlugin{}
+	a.openProvider(2)
+	tt := ui.NewTester(a.view, 980, 740)
+	if tt.HasText("前往插件商店") || a.aiUnavailable() == "" {
+		t.Fatal("自定义调试不能直接接管翻译")
+	}
+	if err := tt.Click("前往插件开发"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.section != "custom" || a.draft != nil {
+		t.Fatal("未进入插件开发")
+	}
+	a.plugins[aiSupplierID] = &devPlugin{}
+	if a.aiDebugTarget() != tr {
+		t.Fatal("旧版翻译应引导调试已添加的翻译项目")
+	}
+	a.plugins["translate"].manifest.Permissions = []string{"ai"}
+	if a.aiUnavailable() != "" {
+		t.Fatal("官方调试版生效后不应要求安装")
+	}
+}

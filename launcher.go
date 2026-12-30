@@ -38,8 +38,9 @@ const (
 // launcherSession 复用一个置顶浮窗，首次唤起时创建。所有可变字段只在
 // 主线程读写；后台结果通过 win.Update 回来，并用 gen 丢弃过期数据。
 type launcherSession struct {
-	app *app
-	win *mygo.Window
+	searchSeq uint64
+	app       *app
+	win       *mygo.Window
 
 	query    string
 	selected int
@@ -211,6 +212,7 @@ func (s *launcherSession) position() {
 }
 
 func (s *launcherSession) hide() {
+	s.searchSeq++
 	if s.win == nil || s.closed {
 		return
 	}
@@ -273,6 +275,10 @@ func (s *launcherSession) rebuildResults() {
 		return
 	}
 	s.projectSource = ""
+	s.searchSeq++
+	if s.searchPlugin() {
+		return
+	}
 	// 接受文本参数的完整插件命令优先于同前缀的网页搜索和项目触发词。
 	if cmd, arg, ok := s.app.matchBuiltinCommand(s.query); ok && cmd.AcceptsText && arg != "" {
 		s.results = []launcherItem{s.builtinItem(cmd, arg)}
@@ -457,6 +463,13 @@ func (s *launcherSession) builtinItem(cmd builtinCommand, arg string) launcherIt
 func (s *launcherSession) runBuiltin(item launcherItem) {
 	cmd, ok := s.app.lookupBuiltinCommand(item.command)
 	if !ok || !cmd.enabled(s.app) {
+		return
+	}
+	if p := s.app.plugins[strings.TrimPrefix(string(cmd.ID), "plugin-")]; p != nil && p.manifest.Capabilities.Search {
+		s.query = cmd.Names[0] + " "
+		s.inputSeq++
+		s.rebuildResults()
+		s.refresh()
 		return
 	}
 	if err := cmd.Run(s, item.arg); err != nil {
@@ -672,6 +685,13 @@ func (s *launcherSession) activate(i int) {
 		return
 	}
 	item := s.results[i]
+	if p := item.source; p != nil {
+		if a := s.app; a.plugins[p.manifest.ID] == p && a.pluginEnabled(p.manifest.ID) && a.storeBusy != p.manifest.ID {
+			a.callPlugin(p, sdk.Command{Action: "execute", Args: []string{item.arg}, Light: a.settings.LightTheme})
+		}
+		s.hide()
+		return
+	}
 	if item.kind == launcherKindCommand {
 		s.runBuiltin(item)
 		return
@@ -941,6 +961,18 @@ func (s *launcherSession) resultRow(c *ui.Context, i int) {
 }
 
 func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
+	if p := item.source; p != nil {
+		key := p.manifest.ID
+		if key == "web-search" {
+			key = "websearch"
+		}
+		if icon := launcherToolIcons[key]; icon != nil {
+			ui.Image(c, icon).Size(28, 28)
+		} else {
+			pluginIcon(c, p.icon, 28)
+		}
+		return
+	}
 	if item.kind == launcherKindCommand {
 		if cmd, ok := s.app.lookupBuiltinCommand(item.command); ok {
 			if id, ok := strings.CutPrefix(cmd.Tool, "plugin-"); ok && s.app.plugins[id] != nil {
@@ -1465,6 +1497,10 @@ func (a *app) featureModalView(c *ui.Context) {
 	case "websearch":
 		width = 600
 	}
+	if p := a.plugins[strings.TrimPrefix(id, "plugin-")]; p != nil && p.manifest.Capabilities != (sdk.Capabilities{}) {
+		action = ""
+		width = 440
+	}
 	_, h := c.Size()
 	open := true
 	ui.Modal(c, &open, func() {
@@ -1531,6 +1567,34 @@ func homeFeatureTitle(id string) string {
 // featureSettingsBody 是各功能卡片齿轮弹框里的设置内容。
 // 关闭状态下只给一句提示，避免弹框里出现一整屏失效的配置。
 func (a *app) featureSettingsBody(c *ui.Context, id string) {
+	key := strings.TrimPrefix(id, "plugin-")
+	if p := a.plugins[key]; p != nil && p.manifest.Capabilities != (sdk.Capabilities{}) {
+		slot := "plugin-" + key
+		if key == "translate" || key == "screenshot" {
+			slot = key
+		} else {
+			a.keywordRow(c, key, p.manifest.Name)
+		}
+		a.hotkeyRecorder(c, slot)
+		if key == "translate" && runtime.GOOS == "darwin" {
+			a.permissionStrip(c, "辅助功能权限", permissions().Accessibility)
+		}
+		row := func(title, label, action string) {
+			settingsRow(c, title, func() {
+				if ghostBtn(c, label).Disabled(!a.pluginEnabled(key) || a.storeBusy == key).Clicked() {
+					a.pluginAction(p, action)
+				}
+			})
+		}
+		caps := p.manifest.Capabilities
+		if caps.Settings {
+			row("插件设置", "打开设置", "settings")
+		}
+		if caps.QuickAction != "" {
+			row("快捷操作", caps.QuickAction, "quickAction")
+		}
+		return
+	}
 	switch id {
 	case "translate":
 		if !a.settings.TranslationEnabled {
@@ -1629,6 +1693,13 @@ func (a *app) pluginSettingsBody(c *ui.Context, id string) {
 		ui.Text(c, "插件已卸载，设置不再可用。").FontSize(12).TextColor(colTextMuted)
 		return
 	}
+	if id == aiSupplierID {
+		settingsRow(c, "AI 供应商", func() {
+			if ghostBtn(c, "管理供应商").Disabled(!a.pluginEnabled(id)).Clicked() {
+				a.openPlugin(p, nil)
+			}
+		})
+	}
 	a.keywordRow(c, id, p.manifest.Name)
 	a.hotkeyRecorder(c, "plugin-"+id)
 	ui.Text(c, "触发词用于启动器唤起；快捷键为全局快捷键，留空表示不注册。").Margin(12, 0, 0, 0).FontSize(12).TextColor(colTextMuted)
@@ -1687,6 +1758,9 @@ func (a *app) launcherSourceBadge(id string) (text, tone string) {
 	switch id {
 	case "translate":
 		if !a.settings.TranslationEnabled {
+			return "", ""
+		}
+		if p := a.plugins[id]; p != nil && p.manifest.Capabilities.Settings {
 			return "", ""
 		}
 		if len(translationProviders(a.resolvedProviders())) == 0 {

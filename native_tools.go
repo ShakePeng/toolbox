@@ -26,6 +26,10 @@ func (a *app) openCompressor(paths []string) {
 	if p == nil || a.storeBusy == "image-compress" {
 		return
 	}
+	if p.manifest.Capabilities.QuickAction != "" {
+		a.callPlugin(p, sdk.Command{Action: "open", Light: a.settings.LightTheme, Args: paths})
+		return
+	}
 	data, err := json.Marshal(a.settings.ImageCompress)
 	if err != nil {
 		a.notify(err.Error())
@@ -34,27 +38,43 @@ func (a *app) openCompressor(paths []string) {
 	a.callPlugin(p, sdk.Command{Action: "open", Light: a.settings.LightTheme, Args: paths, Data: data})
 }
 
-// 只通过匿名管道发送已启用的翻译服务，不缓存原文和凭据到重载参数。
+// 旧版本接收启用的服务，新版本首次启动可从匿名管道导入旧设置。
 func (a *app) sendTranslation(traceID, text, mode string) {
 	p := a.plugins["translate"]
 	if p == nil || a.storeBusy == "translate" {
 		return
 	}
-	data, err := json.Marshal(translationProviders(a.resolvedProviders()))
-	if err != nil {
-		a.notify(err.Error())
-		return
+	var ai Provider
+	var data []byte
+	if p.manifest.Capabilities.Settings {
+		if !p.process.Running() {
+			data, _ = json.Marshal(a.providers)
+		}
+	} else {
+		providers := translationProviders(a.resolvedProviders())
+		for _, service := range providers {
+			if service.Kind == "openai-compatible" {
+				ai = service
+				break
+			}
+		}
+		data, _ = json.Marshal(providers)
 	}
 	a.translationSeq++
 	seq := a.translationSeq
 	cmd := sdk.Command{TraceID: traceID, Action: "open", Light: a.settings.LightTheme, Args: []string{text, a.settings.TargetLang, mode}, Data: data}
+	if mode == "settings" {
+		cmd.Action = "settings"
+	}
+	// 调试启动后沿用已有的翻译状态轮询，只在依赖状态变化时重新取模型。
+	var supplierState string
 	var send func()
 	send = func() {
 		if a.quitting || a.translationSeq != seq || a.plugins["translate"] != p || a.storeBusy == "translate" && cmd.Action == "open" {
 			return
 		}
 		request := cmd
-		if request.Action == "open" {
+		if request.Action != "status" {
 			p.calls++
 			p.pending++
 		}
@@ -63,7 +83,7 @@ func (a *app) sendTranslation(traceID, text, mode string) {
 			defer cancel()
 			r, err := p.process.Call(ctx, request)
 			a.win.Update(func() {
-				if request.Action == "open" {
+				if request.Action != "status" {
 					p.pending--
 				}
 				if a.quitting || a.plugins["translate"] != p || seq != a.translationSeq {
@@ -77,9 +97,42 @@ func (a *app) sendTranslation(traceID, text, mode string) {
 					a.openFeatureModal("translate")
 					return
 				}
-				if r.Visible {
+				if r.Visible || r.Busy && p.manifest.Capabilities.Settings {
 					cmd = sdk.Command{TraceID: request.TraceID, Action: "status", Light: a.settings.LightTheme}
-					time.AfterFunc(350*time.Millisecond, func() { a.win.Update(send) })
+					if len(r.Data) > 0 && (ai.Configured || p.manifest.Capabilities.Settings) {
+						var q aiRequest
+						if json.Unmarshal(r.Data, &q) != nil {
+							a.notify("翻译插件请求格式错误")
+							return
+						}
+						if p.manifest.Capabilities.Settings {
+							if q.ID == "manageSuppliers" || q.ID == "supplierHelp" {
+								if q.ID == "manageSuppliers" && a.aiUnavailable() == "" {
+									a.openPlugin(a.plugins[aiSupplierID], nil)
+								} else if q.ID == "supplierHelp" {
+									a.supplierHelp()
+								}
+								q.ID = "suppliers"
+							}
+							if q.ID == "suppliers" {
+								supplierState = a.aiUnavailable()
+								a.translationSuppliers(func(data []byte) { cmd.Data = data; send() })
+								return
+							}
+							ai = Provider{Kind: "openai-compatible", Configured: q.SupplierID != "" && q.Model != "", SupplierID: q.SupplierID, Model: q.Model, UseSystemProxy: q.Proxy}
+						}
+						a.forwardAI(q, ai, func(progress aiProgress) {
+							cmd.Data, _ = json.Marshal(progress)
+							time.AfterFunc(80*time.Millisecond, func() { a.win.Update(send) })
+						})
+					} else {
+						if supplierState != "" && supplierState != a.aiUnavailable() {
+							supplierState = a.aiUnavailable()
+							a.translationSuppliers(func(data []byte) { cmd.Data = data; send() })
+							return
+						}
+						time.AfterFunc(350*time.Millisecond, func() { a.win.Update(send) })
+					}
 				}
 			})
 		}()

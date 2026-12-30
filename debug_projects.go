@@ -109,7 +109,7 @@ func (a *app) projectModal(c *ui.Context, p *debugProject) {
 			ui.Text(c, "调试项目 · "+p.Name).Bold().FontSize(18)
 			ui.Text(c, p.Dir).MaxLines(3).FontSize(12)
 			ui.Text(c, "插件 ID  "+p.ID+"    声明权限  "+permissionLabels(p.manifest.Permissions)).MaxLines(3).FontSize(13)
-			known := nativeTool(p.ID) || a.storePage.installed[p.ID].Current.ID != "" || slices.Contains([]string{"fork", "vscode", "trae", "web-search", "file-diff", "ai-chat"}, p.ID)
+			known := nativeTool(p.ID) || a.storePage.installed[p.ID].Current.ID != "" || slices.Contains([]string{"fork", "vscode", "trae", "web-search", "file-diff", "ai-chat", "ai-supplier"}, p.ID)
 			for _, item := range a.storePage.catalog.Plugins {
 				if item.ID == p.ID {
 					known = true
@@ -128,6 +128,9 @@ func (a *app) projectModal(c *ui.Context, p *debugProject) {
 					detail = "停止后恢复商店版 v" + version
 				}
 				ui.Text(c, detail+"。同名项目不代表官方来源。").FontSize(13)
+				if id == "ai-supplier" {
+					ui.Text(c, "该项目可接收 AI 翻译原文。调试版使用独立的供应商配置。").TextColor(colDanger)
+				}
 				if id == "translate" {
 					ui.Text(c, "该项目将收到选中文本和已配置翻译服务的凭据。").TextColor(colDanger)
 				}
@@ -142,8 +145,8 @@ func (a *app) projectModal(c *ui.Context, p *debugProject) {
 				reason = a.pluginKeywordConflict(id, pluginKeywordFor(a.settings, m))
 			}
 			for _, q := range a.projects {
-				if q.Dir == p.Dir && q.key() != id {
-					reason = "该目录已关联其他目标，请先移除原项目"
+				if q.Dir == p.Dir && q.key() != id && (q.cancel != nil || q.ID != p.ID) {
+					reason = "请先停止该目录的调试或移除不同 ID 的原项目"
 				}
 			}
 			if old := a.projects[id]; old != nil && (old.cancel != nil || old.Dir != p.Dir) {
@@ -180,6 +183,12 @@ func (a *app) startProject(p *debugProject) {
 	p.retry = make(chan struct{}, 1)
 	p.status = "准备编译"
 	id := p.key()
+	// 确认后才替换同一目录的旧目标，取消弹窗时保留原记录。
+	for key, old := range a.projects {
+		if old.Dir == p.Dir && old.ID == p.ID && old.cancel == nil && key != id {
+			delete(a.projects, key)
+		}
+	}
 	a.projects[id] = p
 	a.saveProjects()
 	publish := func(status string, m *sdk.Manifest) {
@@ -292,6 +301,8 @@ func (a *app) projectRows(c *ui.Context, busy bool) {
 				ui.Text(c, p.Name).Bold().MaxLines(1).MinWidth(0)
 				if p.Official {
 					pill(c, "官方插件调试", colAccentSoft, colAccentStr)
+				} else if p.ID == aiSupplierID || p.ID == "translate" {
+					pill(c, "自定义插件调试", colBgSoft, colTextSoft)
 				}
 
 				ui.Spacer(c)
@@ -301,6 +312,11 @@ func (a *app) projectRows(c *ui.Context, busy bool) {
 					}
 				}
 				if p.cancel == nil {
+					if !p.Official && (p.ID == aiSupplierID || p.ID == "translate") {
+						if ghostBtn(c, "调试官方插件").Label("调试官方插件 " + p.Name).Disabled(busy).Clicked() {
+							a.pickProject(p.Dir, true)
+						}
+					}
 					if ghostBtn(c, "开始调试").Disabled(busy).Clicked() {
 						a.pickProject(p.Dir, p.Official)
 					}

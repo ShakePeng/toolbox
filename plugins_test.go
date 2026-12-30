@@ -351,3 +351,33 @@ func TestKeywordEdit(t *testing.T) {
 		t.Fatal("清除按钮未生效")
 	}
 }
+
+func TestAISupplierLifecycle(t *testing.T) {
+	a := newTestApp()
+	a.settings.HasCompletedOnboarding = true
+	if a.sectionVisible("ai") || a.isBuiltinCommand("ai") {
+		t.Fatal("未安装时不应有供应商入口")
+	}
+	m := sdk.Manifest{ID: aiSupplierID, Keyword: "ai", Name: "AI 供应商", Category: "ai"}
+	a.applyPlugins(t.Context(), []sdk.Manifest{m})
+	cmd, _, ok := a.matchBuiltinCommand("ai")
+	if !ok || cmd.ID != "plugin-ai-supplier" {
+		t.Fatal("未注册 AI 供应商命令")
+	}
+	tt := ui.NewTester(a.view, 980, 740)
+	if err := tt.Click("AI 供应商设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("管理供应商") {
+		t.Fatal(tt.Texts())
+	}
+	a.settings.PluginEnabled = map[string]bool{aiSupplierID: false}
+	if _, _, ok := a.matchBuiltinCommand("ai"); ok {
+		t.Fatal("停用后应移除入口")
+	}
+	a.applyPlugins(t.Context(), nil)
+	if a.featureModal != "" || a.isBuiltinCommand("ai") {
+		t.Fatal("卸载后应关闭弹窗并移除命令")
+	}
+}

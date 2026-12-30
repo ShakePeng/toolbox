@@ -14,7 +14,6 @@ type builtinCommandID string
 const (
 	cmdReindex  builtinCommandID = "reindex"
 	cmdUpdate   builtinCommandID = "update"
-	cmdAI       builtinCommandID = "ai"
 	cmdSettings builtinCommandID = "settings"
 	cmdQuit     builtinCommandID = "quit"
 )
@@ -47,17 +46,6 @@ func builtinCommandTable() []builtinCommand {
 			KeepOpen: true,
 			Run: func(s *launcherSession, arg string) error {
 				s.runReindexCommand()
-				return nil
-			},
-		},
-		{
-			// 图片压缩不再是内置命令：触发词 tiny 移到 ImageCompressSettings.Command
-			// 由用户配置（见 imageCompressCommand / launcherActions）。
-			ID: cmdAI, Names: []string{"ai", "供应商", "AI供应商"},
-			Title: "AI 供应商", Desc: "管理 OpenAI 兼容的供应商与模型", Icon: "provider",
-			Keywords: []string{"supplier", "模型"},
-			Run: func(s *launcherSession, arg string) error {
-				s.app.openSection("ai")
 				return nil
 			},
 		},

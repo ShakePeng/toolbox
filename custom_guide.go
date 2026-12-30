@@ -156,7 +156,7 @@ func manualGuide(c *ui.Context) {
 	steps := []struct{ title, body, code string }{
 		{"01   创建 Go 模块", "安装 Go 1.27.3 或更高版本，在空目录运行以下命令。示例使用 SDK " + guideSDKVersion + "。", demoSetup},
 		{"02   编写 main.go", "sdk.Serve 负责握手和读取命令。open 时执行功能，c.Args 接收参数。stdout 只用于协议，日志使用 c.Logger()。处理 status 时通过 sdk.Reply 的 Busy 和 Visible 报告任务与窗口状态。", demoProgram},
-		{"03   保存 manifest.json", "清单位于 ZIP 根目录。id 以小写字母开头，仅含小写字母、数字与连字符，最多 64 个字符。宿主自动加 custom- 前缀。触发词至少两个字符且不含空白。version 是插件版本，apiVersion 是通信协议版本。", demoManifest(storePlatform)},
+		{"03   保存 manifest.json", "清单位于 ZIP 根目录。id 以小写字母开头，仅含小写字母、数字与连字符，最多 64 个字符。宿主自动加 custom- 前缀。触发词至少两个字符且不含空白。version 是插件版本，apiVersion 是通信协议版本。Toolbox 3.2 支持在 capabilities 中按需声明 settings、quickAction、search 和 acceptsText，插件自行管理业务设置。", demoManifest(storePlatform)},
 		{"04   声明权限", "按实际用途在 permissions 数组填写 SDK 权限名。示例不需要额外权限。声明用于安装前告知用户，无法限制程序实际访问。下面列出可用权限。", ""},
 		{"05   编译并压缩", "针对当前平台 " + storePlatform + " 构建。macOS 用终端，Windows 用 PowerShell。entry 必须指向压缩包中的程序，勿额外套一层目录。重新打包前移走旧 ZIP。", build},
 		{"06   导入与调试", "在「插件开发」中选择「添加项目」调试源码，或通过「插件商店 → 安装本地插件」安装 demo.zip。在启动器输入 demo 并回车，打开「运行日志」查看 custom-demo 的“示例插件已运行”。可重新导入同版本调试。", ""},

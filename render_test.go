@@ -37,7 +37,6 @@ func TestRenderSnapshots(t *testing.T) {
 		{"overview_websearch_modal_1080", "overview", 1080, 900, false},
 		{"overview_fork_modal_1080", "overview", 1080, 900, false},
 		{"commands_1080", "overview", 1080, 760, false},
-		{"ai_1080", "ai", 1080, 760, false},
 		{"settings_1080", "settings", 1080, 760, false},
 		{"translate_light", "overview", 900, 640, false},
 		{"overview_translate_modal_1080", "overview", 1080, 900, false},

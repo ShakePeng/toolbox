@@ -454,3 +454,56 @@ func TestLightAndNativeStorePackages(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchUpdate(t *testing.T) {
+	a := newTestApp()
+	a.section = "store"
+	v := &a.storePage
+	v.ready = true
+	v.manager = store.Manager{Platform: storePlatform, Host: "3.2.0"}
+	v.installed = map[string]store.State{}
+	v.query = "无匹配项"
+	v.filter = "image"
+	a.projects = map[string]*debugProject{"debug": {cancel: func() {}}}
+	for _, id := range []string{"demo", aiSupplierID, "debug", "new", "incompatible"} {
+		item := store.Plugin{Manifest: sdk.Manifest{ID: id, Name: id, APIVersion: sdk.APIVersion}, Version: "1.0.0", Assets: map[string]store.Asset{storePlatform: {Entry: "demo", Size: 100}}}
+		if id != "new" {
+			v.installed[id] = store.State{Current: item}
+		}
+		if id == "incompatible" {
+			item.MinHost = "9.0.0"
+		}
+		item.Version = "1.1.0"
+		item.Permissions = []string{"ai"}
+		v.catalog.Plugins = append(v.catalog.Plugins, item)
+	}
+	tt := ui.NewTester(a.view, 900, 640)
+	tt.Frame()
+	if err := tt.Click("一键更新"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("更新 2 个插件？") || !tt.HasText("v1.0.0 → v1.1.0") || !tt.HasText("新增权限：AI供应商 · 调用宿主配置的AI供应商") {
+		t.Fatal(tt.Texts())
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if v.batch != nil || a.storeBusy != "" {
+		t.Fatal("取消后不应开始更新")
+	}
+	if err := tt.Click("一键更新"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	a.projects["demo"] = &debugProject{cancel: func() {}}
+	a.plugins[aiSupplierID] = &devPlugin{pending: 1}
+	if err := tt.Click("确认更新"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if v.batch != nil || a.storeBusy != "" || a.toastMsg != "已更新 0 个插件，未更新：demo、ai-supplier" {
+		t.Fatal("应跳过占用项并汇总结果", a.toastMsg)
+	}
+}

@@ -21,6 +21,9 @@ import (
 
 // Process 由宿主按需启动。管道上的一次请求必须完整收到回复才能发送下一条。
 type Process struct {
+	RecycleIdle    bool
+	idle           *time.Timer
+	generation     uint64
 	ID             string
 	Path           string
 	Development    bool
@@ -137,9 +140,38 @@ func (p *Process) call(ctx context.Context, c sdk.Command, probe bool) (reply sd
 		default:
 		}
 	}
+	if p.RecycleIdle {
+		if p.idle != nil {
+			p.idle.Stop()
+		}
+		p.generation++
+		generation := p.generation
+		defer func() {
+			if p.cmd == nil {
+				return
+			}
+			p.idle = time.AfterFunc(5*time.Minute, func() {
+				p.mu.Lock()
+				if p.generation != generation || p.cmd == nil {
+					p.mu.Unlock()
+					return
+				}
+				p.mu.Unlock()
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				status, err := p.Call(ctx, sdk.Command{Action: "status"})
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				// 查询状态期间发生新调用时保留进程，避免关掉刚打开的设置窗口。
+				if err == nil && !status.Visible && !status.Busy && p.generation == generation+1 {
+					p.close()
+				}
+			})
+		}()
+	}
 	ready := time.Now()
 	first := p.cmd == nil
-	if first && !probe && c.Action != "open" {
+	if first && !probe && c.Action != "open" && c.Action != "settings" && c.Action != "quickAction" && c.Action != "search" && !(p.ID == "ai-supplier" && (c.Action == "suppliers" || c.Action == "translate")) {
 		return sdk.Reply{}, nil
 	}
 	if first {
@@ -199,6 +231,11 @@ func (p *Process) Close() {
 }
 
 func (p *Process) close() {
+	if p.idle != nil {
+		p.idle.Stop()
+		p.idle = nil
+	}
+	p.generation++
 	if p.cmd == nil {
 		return
 	}
