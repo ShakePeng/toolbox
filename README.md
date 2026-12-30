@@ -89,7 +89,7 @@ TOOLBOX_STORE_LIVE=1 go test -count=1 -race -run TestUpgradePreview .
 - [x] 插件进程不再继承宿主环境变量，只保留运行框架所需的基础变量（`internal/plugin/process.go` 的 `pluginEnv`），宿主里的代理和令牌不会传给插件。
 - [x] 商店卡片在安装前展示清单声明的权限（`store.go` 的 `permissionLabels`）。宿主不做插件签名校验，只从官方索引与官方 Release 地址下载，第三方插件不会出现在官方索引中。
 - [x] 打包脚本在构建前检查源码用到的常见系统能力是否都已声明（插件仓库 `scripts/check_permissions.py`），五个原生插件清单已补权限。
-- [x] SDK 文档见 `sdk/README.md`，最小模板见插件仓库 `plugins/example`，检查清单见插件仓库 `README.md` 的阶段 8。
+- [x] [SDK v0.2.0 开发指南](sdk/README.md) 和 [AI 编程助手指引](sdk/AGENTS.md) 介绍了 Toolbox 3.2 的插件能力，最小模板见插件仓库 `plugins/example`，检查清单见插件仓库 `README.md` 的阶段 8。
 - [x] 内置截图回退已移除：宿主删除覆盖层、抓屏、悬停选窗、标注、贴图与屏幕录制权限检查相关源码及测试，截图覆盖层和贴图窗口只存在于 `plugins/screenshot`。未安装截图插件时功能中心卡片、托盘项隐藏，快捷键不注册，触发截图只提示安装；启动失败只提示错误。功能中心截图设置弹框只保留快捷键，屏幕录制权限由插件申请。
 - [x] 「插件商店 → 安装本地插件」可离线导入单平台原生 ZIP，支持更新、重装、降级和卸载。开发指南提供可复制的示例。首次使用时启动程序，功能中心可管理启停、快捷键和触发词。外部程序未经官方审核，宿主没有系统沙箱，权限声明无法限制实际访问，请仅导入可信来源的文件。
 

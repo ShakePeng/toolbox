@@ -10,7 +10,7 @@
 
 ```sh
 go mod init demo
-go get github.com/ShakePeng/toolbox/sdk@v0.1.2
+go get github.com/ShakePeng/toolbox/sdk@v0.2.0
 go list -m -f '{{.Dir}}' github.com/ShakePeng/toolbox/sdk
 ```
 
@@ -52,6 +52,17 @@ func main() {
 - 首次触发启动进程，后续 open 可复用同一进程。按需读取 c.Args 并检查数量；需要文本参数时声明 acceptsText，接收选中文件时声明 selectionCount。不要假定宿主提供官方插件的私有参数或凭据。
 - status 如实返回 sdk.Reply{Busy: ..., Visible: ...}，供宿主判断能否更新、卸载。theme 按 c.Light 更新主题。业务错误通过 Reply.Error 返回简短可操作的信息。宿主关闭管道后释放资源并退出。
 - open 调用有 10 秒超时，状态查询有 4 秒超时。长任务在后台执行，及时回复并维护 Busy，保护共享状态，避免阻塞命令循环。
+
+### Toolbox 3.2 的可选能力
+
+使用 SDK v0.2.0 时，先按需求选择能力。在 manifest.json 根对象加入所需字段，设置 `"minHostVersion": "3.2.0"`，保留 `"apiVersion": 1`。例如仅提供独立设置窗口时使用 `"capabilities": {"settings": true}`。
+
+- `settings` 为 true 时，处理 `settings` 命令，打开或聚焦插件自己的设置窗口。插件保存业务配置，宿主管理启停、触发词与快捷键。
+- `quickAction` 填写按钮文案，例如“打开工具”。收到 `quickAction` 时执行对应操作。没有独立操作就省略该字段。
+- `acceptsText` 为 true 时，通过 `open` 的 Args 接收文本。交互式搜索用 `search`，仅在输入触发词和空格后接收查询。检查 Args 长度，允许空查询。
+- `search` 为 true 时，处理 `search` 并返回 `sdk.Reply{Results: []sdk.SearchResult{...}}`。每条结果提供 ID、Title 和可选 Subtitle。处理 `execute` 时检查 Args[0] 是否为当前有效的结果 ID，过期时返回错误。禁止把传入的 ID 直接拼成系统命令。
+- 首条业务命令可能是 `settings`、`quickAction` 或 `search`。不要依赖先收到 `open`。验证所有已声明入口和窗口关闭后的状态。通用插件不能用 Reply.Data 任意调用其他插件。
+- 本地调试在「插件开发」中添加包含 manifest.json 和 go.mod 的项目目录。确认信任后由 Toolbox 编译并监听变更，插件无需实现构建或热重载。分发时仍要提供单平台 ZIP。
 
 ## 3. 需要窗口时使用 MyGo
 

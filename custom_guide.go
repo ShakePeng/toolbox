@@ -29,7 +29,7 @@ func main() {
     }
 }`
 
-const guideSDKVersion = "v0.1.2"
+const guideSDKVersion = "v0.2.0"
 const sdkInstall = "go get github.com/ShakePeng/toolbox/sdk@" + guideSDKVersion
 const demoSetup = "go mod init demo\n" + sdkInstall
 
@@ -41,8 +41,10 @@ const pluginAIPrompt = `请帮我开发一个 Toolbox 自定义插件，目标�
 执行以下命令定位 SDK：
 go list -m -f '{{.Dir}}' github.com/ShakePeng/toolbox/sdk
 
-先读取输出目录中的 AGENTS.md，按其中的通信协议、权限声明、清单和打包规范实现。不要修改 SDK 缓存。若找不到该文件，请先检查实际模块版本和本地 replace。
-完成后测试并生成适用于目标平台的独立 ZIP，告知我文件路径、触发词、权限和实际验证结果。
+先读取输出目录中的 AGENTS.md 和 README.md，按其中的通信协议、权限声明、清单和打包规范实现。不要修改 SDK 缓存。若找不到该文件，请先检查实际模块版本和本地 replace。
+面向 Toolbox 3.2，apiVersion 保持 1。按需在 capabilities 中声明 settings、quickAction、acceptsText 或 search，使用新能力时设置 minHostVersion 为 3.2.0。只声明实际实现的入口，不强制提供启动按钮。业务设置和窗口由插件管理，启停、快捷键、触发词、构建和热重载由宿主管理。
+独立设置窗口要复用并通过 status 如实报告 Visible 和 Busy。搜索插件处理 search 和 execute，执行前校验结果 ID。
+完成后测试已声明的入口，并生成适用于目标平台的独立 ZIP，告知我文件路径、触发词、权限和实际验证结果。
 
 我的插件需求：
 【请在这里描述功能、输入和期望的结果】`

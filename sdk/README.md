@@ -8,11 +8,11 @@
 
 ## 自定义插件 ZIP
 
-在空目录创建模块。以下示例使用 SDK v0.1.2。联调本地源码可用 `go mod edit -replace=github.com/ShakePeng/toolbox/sdk=../toolbox/sdk`，路径按实际目录调整。
+在空目录创建模块。以下示例使用 SDK v0.2.0。联调本地源码可用 `go mod edit -replace=github.com/ShakePeng/toolbox/sdk=../toolbox/sdk`，路径按实际目录调整。
 
 ```bash
 go mod init demo
-go get github.com/ShakePeng/toolbox/sdk@v0.1.2
+go get github.com/ShakePeng/toolbox/sdk@v0.2.0
 ```
 
 将下面内容保存为 main.go。首次调用时写入运行日志，返回空回复表示命令完成。窗口插件应在 status 时填写 Visible 和 Busy，以免使用中被替换。
@@ -83,19 +83,29 @@ Compress-Archive -Path manifest.json,demo.exe -DestinationPath demo.zip -Force
 
 ```go
 type Command struct {
-    Data   json.RawMessage `json:",omitempty"`
-    Action string
-    Light  bool
-    Args   []string
+	TraceID string          `json:"traceId,omitempty"`
+	Data    json.RawMessage `json:",omitempty"`
+	Action  string
+	Light   bool
+	Args    []string
+}
+
+type SearchResult struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
 }
 
 type Reply struct {
-    Busy     bool
-    Settings bool
-    Visible  bool
-    Focused  bool
-    Light    bool
-    Error    string
+	Aliases  []string        `json:"aliases,omitzero"`
+	Results  []SearchResult  `json:"results,omitempty"`
+	Data     json.RawMessage `json:"data,omitempty"`
+	Busy     bool
+	Settings bool
+	Visible  bool
+	Focused  bool
+	Light    bool
+	Error    string
 }
 ```
 
@@ -162,7 +172,7 @@ Toolbox 3.2 起，在「插件开发 → 添加项目」选择包含 `manifest.j
 
 ## Toolbox 3.2 原生插件能力
 
-开发中的 SDK 在清单中支持可选的 `capabilities`。使用这些能力时请设置 `minHostVersion` 为 `3.2.0`。已发布的 SDK v0.1.2 没有新增的 Go 字段，开发时使用仓库内同步的 SDK。
+SDK v0.2.0 支持在清单中按需声明 `capabilities`。使用这些能力时将 `minHostVersion` 设为 `3.2.0`，协议版本 `apiVersion` 仍为 1。旧插件无需补齐可选字段。
 
 ```json
 {
