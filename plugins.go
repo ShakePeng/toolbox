@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 	"log"
-	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,64 +17,24 @@ import (
 )
 
 type devPlugin struct {
+	calls    uint64
 	manifest sdk.Manifest
 	process  plugin.Process
 	ctx      context.Context
 	stop     context.CancelFunc
-	lastArgs []string
-	pending  int
-	icon     *ui.SVG
+
+	pending int
+	icon    *ui.SVG
 }
 
-func (a *app) watchDevPlugins() {
+func (a *app) initPlugins() {
 	if a.configPath == "" {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stopPlugins = cancel
 	a.storePage.ctx = ctx
-	a.localStorePage.ctx = ctx
 	a.initStore()
-	if devMode && a.settings.LocalDebug {
-		a.startDevWatch()
-	}
-}
-
-// startDevWatch 启动 dev-plugins 监听，仅在开发模式且本地调试开启时运行。
-func (a *app) startDevWatch() {
-	if a.devWatchStop != nil || a.localStorePage.ctx == nil || a.configPath == "" {
-		return
-	}
-	ctx, cancel := context.WithCancel(a.localStorePage.ctx)
-	a.devWatchStop = cancel
-	dir := filepath.Join(filepath.Dir(a.configPath), "dev-plugins")
-	go func() {
-		err := plugin.WatchDev(ctx, dir, func(list []sdk.Manifest) {
-			a.win.Update(func() {
-				if !a.quitting && a.devWatchStop != nil {
-					a.devManifests = list
-					a.syncPlugins()
-				}
-			})
-		})
-		if err != nil {
-			log.Printf("启动开发插件监听：%v", err)
-		}
-	}()
-}
-
-// stopDevWatch 停止 dev-plugins 监听并卸下热重载插件。
-func (a *app) stopDevWatch() {
-	if a.devWatchStop != nil {
-		a.devWatchStop()
-		a.devWatchStop = nil
-	}
-	a.devManifests = nil
-}
-
-// devWatchActive 报告开发插件监听是否处于开启状态。
-func (a *app) devWatchActive() bool {
-	return a.devWatchStop != nil
 }
 
 // 主线程替换命令表。仅重载发生变化的插件，未调用的插件不启动。
@@ -86,9 +46,9 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 	for _, m := range list {
 		keyword := pluginKeywordFor(a.settings, m)
 		custom := a.custom.items[m.ID]
-		isCustom := custom.Dir != "" && m.Entry == custom.Runtime().Entry
+		isCustom := custom.Dir != "" && m.Entry == custom.Runtime().Entry || a.debugging(m.ID) && strings.HasPrefix(m.ID, "custom-")
 		// 自定义插件允许同名，冲突时只注册用户选择的触发词。
-		conflict := a.imageCompressCommandConflict(keyword) != "" || strings.EqualFold(keyword, a.imageCompressCommand()) || !isCustom && a.isBuiltinCommand(m.Name)
+		conflict := a.imageCompressCommandConflict(keyword) != "" || keyword != "" && strings.EqualFold(keyword, a.imageCompressCommand()) || keyword != "" && !isCustom && a.isBuiltinCommand(m.Name)
 		if a.plugins[m.ID] != nil || (m.Type == "" && !nativeTool(m.ID) && conflict) {
 			log.Printf("开发插件 %s 标识或触发词冲突", m.ID)
 			continue
@@ -96,11 +56,11 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 		p := old[m.ID]
 		if p == nil || !reflect.DeepEqual(p.manifest, m) {
 			child, stop := context.WithCancel(ctx)
-			p = &devPlugin{manifest: m, process: plugin.Process{ID: m.ID, Path: m.Entry, Development: strings.HasSuffix(filepath.Dir(m.Entry), "dev-plugins")}, ctx: child, stop: stop}
+			p = &devPlugin{manifest: m, process: plugin.Process{ID: m.ID, Path: m.Entry, Development: slices.ContainsFunc(a.devManifests, func(d sdk.Manifest) bool { return d.ID == m.ID })}, ctx: child, stop: stop}
 			if a.logs != nil {
-				p.process.DebugLog = devMode
+				p.process.DebugLog = p.process.Development
 				p.process.TemporaryDebug = a.logs.debugging
-				temporary := !devMode && !p.process.Development
+				temporary := !p.process.Development
 				p.process.NewStderr = func() io.WriteCloser { return &pluginLogWriter{store: a.logs, id: m.ID, temporary: temporary} }
 			}
 			p.icon = parsePluginIcon(m.IconSVG)
@@ -112,7 +72,9 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 			continue
 		}
 		names := []string{keyword, strings.ReplaceAll(m.Name, " ", "")}
-		if isCustom && (a.imageCompressCommandConflict(names[1]) != "" || strings.EqualFold(names[1], a.imageCompressCommand())) {
+		if keyword == "" {
+			names = names[1:]
+		} else if isCustom && (a.imageCompressCommandConflict(names[1]) != "" || strings.EqualFold(names[1], a.imageCompressCommand())) {
 			names = names[:1]
 		}
 		a.pluginCommands = append(a.pluginCommands, builtinCommand{
@@ -130,12 +92,9 @@ func (a *app) applyPlugins(ctx context.Context, list []sdk.Manifest) {
 	for id, prev := range old {
 		if next := a.plugins[id]; next != prev {
 			changed = true
-			running := prev.process.Running()
 			prev.stop()
 			go prev.process.Close()
-			if next != nil && running && !nativeTool(id) && a.custom.items[id].Dir == "" {
-				a.openPlugin(next, prev.lastArgs)
-			}
+
 		}
 	}
 	if a.featureModal != "" {
@@ -202,7 +161,7 @@ func (a *app) openPlugin(p *devPlugin, args []string) {
 		a.openFeatureModal(id)
 		return
 	}
-	p.lastArgs = args
+
 	a.callPlugin(p, sdk.Command{Action: "open", Light: a.settings.LightTheme, Args: args})
 }
 
@@ -210,6 +169,7 @@ func (a *app) callPlugin(p *devPlugin, cmd sdk.Command) {
 	if a.storeBusy == p.manifest.ID && a.isCustom(p.manifest.ID) {
 		return
 	}
+	p.calls++
 	p.pending++
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
@@ -275,19 +235,26 @@ func (a *app) setPluginEnabled(id string, on bool) {
 
 // pluginKeywordFor 返回配置覆盖后的触发词，未覆盖时沿用清单里的 Keyword。
 func pluginKeywordFor(s Settings, m sdk.Manifest) string {
-	if kw := strings.TrimSpace(s.PluginKeywords[m.ID]); kw != "" {
-		return kw
+	if kw, ok := s.PluginKeywords[m.ID]; ok {
+		return strings.TrimSpace(kw)
 	}
 	return m.Keyword
 }
 
 // pluginKeyword 返回插件当前生效的启动器触发词。
 func (a *app) pluginKeyword(id string) string {
-	if kw := strings.TrimSpace(a.settings.PluginKeywords[id]); kw != "" {
-		return kw
+	switch id {
+	case "image-compress":
+		return a.imageCompressCommand()
+	case "vscode":
+		return a.vscodeCommand()
+	case "trae":
+		return a.traeCommand()
+	case "fork":
+		return a.forkCommand()
 	}
 	if p := a.plugins[id]; p != nil {
-		return p.manifest.Keyword
+		return pluginKeywordFor(a.settings, p.manifest)
 	}
 	return ""
 }
@@ -308,6 +275,9 @@ func (a *app) pluginHotkey(id string) string {
 // 或搜索引擎触发词重名；返回空串表示可用。
 func (a *app) pluginKeywordConflict(id, keyword string) string {
 	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return ""
+	}
 	if utf8.RuneCountInString(keyword) < 2 || strings.IndexFunc(keyword, unicode.IsSpace) >= 0 {
 		return "触发词至少两个字符且不能包含空白"
 	}
@@ -328,8 +298,8 @@ func (a *app) pluginKeywordConflict(id, keyword string) string {
 			}
 		}
 	}
-	for _, reserved := range []string{a.imageCompressCommand(), a.vscodeCommand(), a.traeCommand(), a.forkCommand()} {
-		if strings.EqualFold(keyword, reserved) {
+	for _, other := range []string{"image-compress", "vscode", "trae", "fork"} {
+		if id != other && strings.EqualFold(keyword, a.pluginKeyword(other)) {
 			return "“" + keyword + "”已被其他功能触发词占用"
 		}
 	}
@@ -341,16 +311,15 @@ func (a *app) pluginKeywordConflict(id, keyword string) string {
 	return ""
 }
 
-// setPluginKeyword 保存插件的触发词覆盖并重建命令表；空串恢复清单默认值。
+// setPluginKeyword 保存插件的触发词覆盖并重建命令表；空串表示只保留名称搜索。
 func (a *app) setPluginKeyword(id, keyword string) bool {
+	a.keywordEdited = false
 	p := a.plugins[id]
 	if p == nil {
 		return false
 	}
 	keyword = strings.TrimSpace(keyword)
-	if keyword == "" {
-		keyword = p.manifest.Keyword
-	}
+	a.pluginKeywordDraft = keyword
 	if keyword == a.pluginKeyword(id) {
 		return true
 	}
@@ -359,7 +328,18 @@ func (a *app) setPluginKeyword(id, keyword string) bool {
 		a.pluginKeywordDraft = a.pluginKeyword(id)
 		return false
 	}
-	if keyword == p.manifest.Keyword {
+	// 专用工具的旧配置仍作为非空值来源，空值标记与通用插件一致。
+	switch id {
+	case "vscode":
+		a.settings.LauncherVSCodeCommand = keyword
+	case "trae":
+		a.settings.LauncherTraeCommand = keyword
+	case "fork":
+		a.settings.LauncherForkCommand = keyword
+	case "image-compress":
+		a.settings.ImageCompress.Command = keyword
+	}
+	if keyword != "" && (keyword == p.manifest.Keyword || p.manifest.Type == "project" || id == "image-compress") {
 		delete(a.settings.PluginKeywords, id)
 	} else {
 		if a.settings.PluginKeywords == nil {
@@ -373,7 +353,14 @@ func (a *app) setPluginKeyword(id, keyword string) bool {
 	}
 	a.pluginKeywordDraft = keyword
 	a.syncPlugins()
-	a.toast("触发词已更新：" + keyword)
+	if a.launcher != nil {
+		a.launcher.sourcesChanged()
+	}
+	if keyword == "" {
+		a.toast("触发词已清除")
+	} else {
+		a.toast("触发词已更新：" + keyword)
+	}
 	return true
 }
 

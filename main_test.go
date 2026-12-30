@@ -297,9 +297,6 @@ func TestLauncherDefaults(t *testing.T) {
 	if !cfg.Settings.LauncherSearchApps {
 		t.Error("应用搜索应默认开启")
 	}
-	if !cfg.Settings.LauncherSearchFiles {
-		t.Error("文件搜索应默认开启")
-	}
 	if cfg.Settings.LauncherVSCodeEnabled {
 		t.Error("VSCode 快速打开应默认关闭")
 	}
@@ -318,12 +315,11 @@ func TestMigrateLauncherFromV1(t *testing.T) {
 	cfg.SchemaVersion = 1
 	cfg.Settings.SchemaVersion = 1
 	cfg.Settings.LauncherSearchApps = false
-	cfg.Settings.LauncherSearchFiles = false
 	cfg.Settings.Hotkeys.Launcher = ""
 
 	migrateConfig(&cfg)
 
-	if !cfg.Settings.LauncherSearchApps || !cfg.Settings.LauncherSearchFiles {
+	if !cfg.Settings.LauncherSearchApps {
 		t.Error("v1 迁移后搜索源应默认开启")
 	}
 	if cfg.Settings.Hotkeys.Launcher != defaultHotkeys().Launcher {
@@ -349,16 +345,12 @@ func TestMigrateVSCodeFromV2(t *testing.T) {
 	cfg.SchemaVersion = 2
 	cfg.Settings.SchemaVersion = 2
 	cfg.Settings.LauncherSearchApps = false
-	cfg.Settings.LauncherSearchFiles = true
 	cfg.Settings.LauncherVSCodeCommand = ""
 
 	migrateConfig(&cfg)
 
 	if cfg.Settings.LauncherSearchApps {
 		t.Error("v2 显式关闭的应用搜索不应被 v3 迁移打开")
-	}
-	if !cfg.Settings.LauncherSearchFiles {
-		t.Error("v2 开启的文件搜索不应被 v3 迁移修改")
 	}
 	if cfg.Settings.LauncherVSCodeCommand != "code" {
 		t.Errorf("v2 迁移后 VSCode 命令应为 code，实际 %q", cfg.Settings.LauncherVSCodeCommand)
@@ -398,15 +390,11 @@ func TestMigrateLauncherKeepsExplicitOff(t *testing.T) {
 	cfg.SchemaVersion = configSchemaVersion
 	cfg.Settings.SchemaVersion = configSchemaVersion
 	cfg.Settings.LauncherSearchApps = false
-	cfg.Settings.LauncherSearchFiles = true
 
 	migrateConfig(&cfg)
 
 	if cfg.Settings.LauncherSearchApps {
 		t.Error("v2 配置中显式关闭的应用搜索不应被迁移打开")
-	}
-	if !cfg.Settings.LauncherSearchFiles {
-		t.Error("v2 配置中开启的文件搜索不应被迁移修改")
 	}
 }
 
@@ -414,7 +402,6 @@ func TestPersistWritesLauncherCurrentSchema(t *testing.T) {
 	a := newTestApp()
 	a.configPath = filepath.Join(t.TempDir(), "config.json")
 	a.settings.LauncherSearchApps = false
-	a.settings.LauncherSearchFiles = true
 
 	if err := a.persist(); err != nil {
 		t.Fatal(err)
@@ -428,9 +415,6 @@ func TestPersistWritesLauncherCurrentSchema(t *testing.T) {
 	}
 	if cfg.Settings.LauncherSearchApps {
 		t.Error("显式关闭的应用搜索不应在重启后被迁移打开")
-	}
-	if !cfg.Settings.LauncherSearchFiles {
-		t.Error("文件搜索保持开启")
 	}
 }
 
@@ -537,60 +521,5 @@ func TestAppearanceSwitch(t *testing.T) {
 		if colBg != ui.Hex("#1d2025") {
 			t.Fatal("浅色色板泄漏至其他视图")
 		}
-	}
-}
-
-// 插件开发模式只由启动参数或环境变量开启。
-func TestDevRequested(t *testing.T) {
-	cases := []struct {
-		name string
-		args []string
-		env  string
-		want bool
-	}{
-		{"无参数", nil, "", false},
-		{"--dev 参数", []string{"--dev"}, "", true},
-		{"环境变量", nil, "1", true},
-		{"-- 之后忽略", []string{"--", "--dev"}, "", false},
-		{"其他参数", []string{"--help"}, "", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := devRequested(tc.args, func(string) string { return tc.env })
-			if got != tc.want {
-				t.Fatalf("devRequested(%q, %q) = %v，期望 %v", tc.args, tc.env, got, tc.want)
-			}
-		})
-	}
-}
-
-// 开发模式关闭时隐藏本地插件页并使用默认快捷键。
-func TestDevModeSwitchesLocalFeatures(t *testing.T) {
-	old := devMode
-	t.Cleanup(func() { devMode = old })
-
-	devMode = false
-	a := newTestApp()
-	if a.sectionVisible("local-store") {
-		t.Fatal("未开启开发模式时不应显示本地插件页")
-	}
-	if defaultHotkeys() == (HotkeySettings{}) {
-		t.Fatal("未开启开发模式时应使用默认快捷键")
-	}
-
-	devMode = true
-	if a.sectionVisible("local-store") || !a.sectionVisible("store") {
-		t.Fatal("本地调试关闭时应只显示插件商店")
-	}
-	if defaultHotkeys() != (HotkeySettings{}) {
-		t.Fatalf("开启开发模式后默认快捷键应留空：%+v", defaultHotkeys())
-	}
-	a.settings.LocalDebug = true
-	if !a.sectionVisible("local-store") || a.sectionVisible("store") {
-		t.Fatal("本地调试开启时应只显示本地插件页")
-	}
-	a.settings.LocalDebug = false
-	if a.sectionVisible("local-store") || !a.sectionVisible("store") {
-		t.Fatal("关闭本地调试后应恢复插件商店")
 	}
 }

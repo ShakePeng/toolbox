@@ -96,7 +96,7 @@ func (a *app) ready() {
 	a.setUpTray()
 	a.registerHotkeys()
 	a.watchUpdates()
-	a.watchDevPlugins()
+	a.initPlugins()
 	// 配置里的开机自启只是本地缓存：用户可能在系统设置或任务管理器里
 	// 把登录项删掉，那里才是唯一真相，启动时对一次账免得开关状态说谎。
 	if actual := mygo.App.OpenAtLogin(); actual != a.settings.LaunchAtLogin {

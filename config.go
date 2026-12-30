@@ -56,12 +56,19 @@ func loadVersionedConfig(path string, upgrade bool) (Config, error) {
 	if cfg.SchemaVersion == 0 {
 		cfg.SchemaVersion = cfg.Settings.SchemaVersion
 	}
+	if cfg.SchemaVersion == 18 {
+		if err := backupConfig(path, data, "config.v18-*.bak"); err != nil {
+			return defaultConfig(), err
+		}
+		migrateConfig(&cfg)
+		return cfg, saveConfig(path, cfg)
+	}
 	legacy := cfg.SchemaVersion < 18
 	migrateConfig(&cfg)
 	if legacy {
 		cfg.Settings.PendingPlugins = nil
 		if upgrade {
-			if err := backupLegacy(path, data); err != nil {
+			if err := backupConfig(path, data, "config.v2-*.bak"); err != nil {
 				return defaultConfig(), fmt.Errorf("备份 2.x 配置失败：%w", err)
 			}
 			cfg.Settings.PendingPlugins = legacyTools()
@@ -82,7 +89,6 @@ func migrateConfig(cfg *Config) {
 	// 所以只在 v1 配置上补默认值；用户关闭后 persist 会写成新版本，不再被覆盖。
 	if cfg.SchemaVersion < 2 {
 		cfg.Settings.LauncherSearchApps = true
-		cfg.Settings.LauncherSearchFiles = true
 	}
 	// v2 没有 VSCode 自定义命令字段；命令留空时按 code 处理。
 	if cfg.SchemaVersion < 3 {

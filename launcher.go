@@ -56,7 +56,6 @@ type launcherSession struct {
 	appsLoading bool
 	appsErr     string
 
-	files *launcherFileIndex
 	// VSCode 项目模式的缓存。项目只扫描配置文件夹的下一级子目录。
 	projects        []launcherProjectEntry
 	projectsLoaded  bool
@@ -73,7 +72,6 @@ type launcherSession struct {
 	// 这几个函数允许测试注入，默认走 mygo.Shell。
 	loadAppIcon       func(path string, size int) ([]byte, error)
 	launchApp         func(mygo.InstalledApp) error
-	openPath          func(string) error
 	launchProject     func(string) error
 	launchForkProject func(string) error
 	launchTraeProject func(string) error
@@ -109,7 +107,6 @@ func newLauncherSession(a *app) *launcherSession {
 		app:               a,
 		loadAppIcon:       mygo.Shell.FileIcon,
 		launchApp:         mygo.Shell.LaunchApp,
-		openPath:          mygo.Shell.OpenPath,
 		launchProject:     a.openFolderInVSCode,
 		launchForkProject: a.openFolderInFork,
 		launchTraeProject: a.openFolderInTrae,
@@ -200,7 +197,6 @@ func (s *launcherSession) show() {
 	})
 
 	s.ensureApps()
-	s.ensureFileIndex()
 }
 
 func (s *launcherSession) position() {
@@ -249,7 +245,6 @@ func (s *launcherSession) dispose() {
 	s.closed = true
 	s.stopAppWatch()
 	s.gen++
-	s.files = nil
 	s.projects = nil
 	s.icons = nil
 	s.cancelHeightTimer()
@@ -295,17 +290,10 @@ func (s *launcherSession) rebuildResults() {
 		s.showProjects(src, query)
 		return
 	}
-	src := launcherSources{
-		includeApps:  s.app.settings.LauncherSearchApps,
-		includeFiles: s.app.settings.LauncherSearchFiles,
+	s.results = nil
+	if s.app.settings.LauncherSearchApps {
+		s.results = launcherFilter(s.query, s.apps, launcherMaxResults)
 	}
-	if src.includeApps {
-		src.apps = s.apps
-	}
-	if src.includeFiles && s.files != nil {
-		src.files = s.files.entries
-	}
-	s.results = launcherFilter(s.query, src, launcherMaxResults)
 	// 模糊命中的内置命令和项目触发词排在搜索结果最前面。
 	if actions := s.launcherActions(); len(actions) > 0 {
 		s.results = append(actions, s.results...)
@@ -390,35 +378,42 @@ func (s *launcherSession) launcherActions() []launcherItem {
 		items = append(items, s.builtinItem(cmd, arg))
 	}
 	// 补全图片压缩触发词后会保留尾部空格，此时仍需显示可执行的结果。
-	if strings.ContainsAny(q, " \t") {
-		return items
-	}
 	for _, src := range s.app.projectSources() {
+		search := q
+		if s.app.pluginKeyword(src.id) == "" {
+			search = strings.ReplaceAll(q, " ", "")
+		}
 		prefix := strings.TrimSpace(src.prefix)
-		if prefix == "" || !strings.HasPrefix(strings.ToLower(prefix), strings.ToLower(q)) {
+		if prefix == "" || !strings.HasPrefix(strings.ToLower(prefix), strings.ToLower(search)) {
 			continue
 		}
+		subtitle := "当前触发词 " + prefix + "，回车进入项目模式"
+		if s.app.pluginKeyword(src.id) == "" {
+			subtitle = "回车进入项目模式"
+		}
 		items = append(items, launcherItem{
-			kind:     launcherKindAction,
-			action:   launcherActionProject,
+			kind: launcherKindAction, action: launcherActionProject,
 			project:  src.id,
 			title:    "搜索 " + src.label + " 项目",
-			subtitle: "当前触发词 " + prefix + "，回车进入项目模式",
+			subtitle: subtitle,
 			path:     "launcher-action-project-" + src.id,
 		})
 	}
 	// 前缀命中时先补全，完整命中才打开窗口。
 	if s.app.plugins["image-compress"] != nil && s.app.settings.ImageCompress.Enabled {
-		if prefix := s.app.imageCompressCommand(); strings.HasPrefix(strings.ToLower(prefix), strings.ToLower(q)) {
+		if prefix := s.app.imageCompressCommand(); prefix == "" && strings.HasPrefix("图片压缩", q) || prefix != "" && strings.HasPrefix(strings.ToLower(prefix), strings.ToLower(q)) {
 			hint := "回车补全触发词"
 			if strings.EqualFold(prefix, q) {
 				hint = "回车打开压缩窗口"
 			}
+			subtitle := "当前触发词 " + prefix + "，" + hint
+			if prefix == "" {
+				subtitle = "回车打开压缩窗口"
+			}
 			items = append(items, launcherItem{
-				kind:     launcherKindAction,
-				action:   launcherActionImageCompress,
+				kind: launcherKindAction, action: launcherActionImageCompress,
 				title:    "打开图片压缩",
-				subtitle: "当前触发词 " + prefix + "，" + hint,
+				subtitle: subtitle,
 				path:     "launcher-action-image-compress",
 			})
 		}
@@ -622,7 +617,6 @@ func (s *launcherSession) sourcesChanged() {
 	}
 	s.rebuildResults()
 	s.ensureApps()
-	s.ensureFileIndex()
 	s.refresh()
 }
 
@@ -723,7 +717,7 @@ func (s *launcherSession) activate(i int) {
 			// 触发词完整回车时直接开窗；若只输入了前缀，先补全触发词再等回车，
 			// 与项目触发词的提示行为一致。
 			prefix := s.app.imageCompressCommand()
-			if strings.EqualFold(strings.TrimSpace(s.query), prefix) {
+			if prefix == "" || strings.EqualFold(strings.TrimSpace(s.query), prefix) {
 				s.runImageCompressCommand()
 			} else {
 				s.completeImageCompressCommand()
@@ -749,10 +743,6 @@ func (s *launcherSession) activate(i int) {
 			start := time.Now()
 			err = launch(item.path)
 			log.Printf("打开项目 pluginId=%s traceId=%s success=%t durationMs=%d", s.projectSource, sdk.NewTraceID(), err == nil, time.Since(start).Milliseconds())
-		}
-	default:
-		if s.openPath != nil {
-			err = s.openPath(item.path)
 		}
 	}
 	if err != nil {
@@ -796,7 +786,7 @@ func (s *launcherSession) header(c *ui.Context) {
 		// 用无边框输入框，避免外层面板和搜索框各画一圈边框形成“双边框”。
 		in := ui.TextInputBase(c.Key(fmt.Sprintf("launcher-input-%d", s.inputSeq)), &s.query).
 			Grow(1).MinWidth(0).Height(38).FontSize(20).
-			Placeholder("搜索应用和文件…").
+			Placeholder("搜索应用和命令…").
 			Bind(&s.input).
 			AutoFocus().
 			OnTextKey(func(k ui.TextKey) bool {
@@ -855,7 +845,7 @@ func (s *launcherSession) setupAction() string {
 		if len(s.projectRoots()) == 0 {
 			return "配置项目文件夹"
 		}
-	} else if !s.app.settings.LauncherSearchApps && !s.app.settings.LauncherSearchFiles {
+	} else if !s.app.settings.LauncherSearchApps {
 		return "打开功能中心"
 	}
 	return ""
@@ -894,22 +884,16 @@ func (s *launcherSession) emptyHint() (string, string) {
 		}
 	}
 	switch {
-	case !settings.LauncherSearchApps && !settings.LauncherSearchFiles:
-		return "未启用任何搜索源", "按回车打开功能中心，开启「应用搜索」或「文件搜索」。"
-	case strings.TrimSpace(s.query) == "" && !settings.LauncherSearchApps:
-		return "输入关键字搜索文件", "文件搜索覆盖桌面、下载、文档和主目录浅层。"
+	case !settings.LauncherSearchApps:
+		return "未启用任何搜索源", "按回车打开功能中心，开启「应用搜索」。"
 	case settings.LauncherSearchApps && s.appsLoading && !s.appsLoaded:
 		return "正在加载应用…", "首次加载需要一点时间。"
-	case settings.LauncherSearchFiles && (s.files == nil || s.files.building):
-		return "正在建立文件索引…", "索引完成后会自动刷新结果。"
 	case s.appsErr != "":
 		return "加载应用失败", s.appsErr
-	case s.app.configPlugin("vscode") != nil && settings.LauncherVSCodeEnabled && strings.EqualFold(strings.TrimSpace(s.query), s.app.vscodeCommand()):
+	case s.app.configPlugin("vscode") != nil && settings.LauncherVSCodeEnabled && s.app.vscodeCommand() != "" && strings.EqualFold(strings.TrimSpace(s.query), s.app.vscodeCommand()):
 		return "输入 " + s.app.vscodeCommand() + " + 空格 搜索项目", "空格会进入 VS Code 项目模式。"
-	case s.app.configPlugin("fork") != nil && settings.LauncherForkEnabled && strings.EqualFold(strings.TrimSpace(s.query), s.app.forkCommand()):
+	case s.app.configPlugin("fork") != nil && settings.LauncherForkEnabled && s.app.forkCommand() != "" && strings.EqualFold(strings.TrimSpace(s.query), s.app.forkCommand()):
 		return "输入 " + s.app.forkCommand() + " + 空格 搜索仓库", "空格会进入 Fork 项目模式，只列出 Git 仓库。"
-	case strings.TrimSpace(s.query) == "" && settings.LauncherSearchFiles && s.appsLoaded && len(s.apps) == 0:
-		return "输入关键字搜索文件", "没有找到已安装应用，文件搜索仍然可用。"
 	default:
 		return "没有找到匹配结果", "换个关键字试试。"
 	}
@@ -918,7 +902,7 @@ func (s *launcherSession) emptyHint() (string, string) {
 // 数字快捷键仅打开本地结果，避免误触退出、检查更新等操作。
 func (item launcherItem) canQuickOpen() bool {
 	switch item.kind {
-	case launcherKindApp, launcherKindFile, launcherKindDir, launcherKindProject:
+	case launcherKindApp, launcherKindProject:
 		return true
 	}
 	return false
@@ -1007,11 +991,7 @@ func (s *launcherSession) itemIcon(c *ui.Context, item launcherItem) {
 		iconTile(c, "app", 28, 8, colAccentSoft, colAccentStr)
 		return
 	}
-	name := "file"
-	if item.kind == launcherKindDir {
-		name = "folder"
-	}
-	iconTile(c, name, 28, 8, colBgSoft, colTextSoft)
+	iconTile(c, "file", 28, 8, colBgSoft, colTextSoft)
 }
 
 func launcherKey(c *ui.Context, text string) {
@@ -1056,36 +1036,18 @@ func (s *launcherSession) statusLine() string {
 	if s.projectSource != "" {
 		return s.projectStatusLine()
 	}
-	var parts []string
-	if s.app.settings.LauncherSearchApps {
-		switch {
-		case s.appsLoading && !s.appsLoaded:
-			parts = append(parts, "应用加载中")
-		case s.appsErr != "":
-			parts = append(parts, "应用加载失败")
-		case s.appsLoaded:
-			parts = append(parts, fmt.Sprintf("%d 个应用", len(s.apps)))
-		default:
-			parts = append(parts, "应用未加载")
-		}
+	switch {
+	case !s.app.settings.LauncherSearchApps:
+		return ""
+	case s.appsLoading && !s.appsLoaded:
+		return "应用加载中"
+	case s.appsErr != "":
+		return "应用加载失败"
+	case s.appsLoaded:
+		return fmt.Sprintf("%d 个应用", len(s.apps))
+	default:
+		return "应用未加载"
 	}
-	if s.app.settings.LauncherSearchFiles {
-		switch {
-		case s.files == nil:
-			parts = append(parts, "文件索引未建立")
-		case s.files.building:
-			parts = append(parts, "正在索引文件")
-		case s.files.built:
-			suffix := ""
-			if s.files.stats.truncated {
-				suffix = "（已达上限）"
-			} else if s.files.stats.errors > 0 {
-				suffix = "（部分目录无权限）"
-			}
-			parts = append(parts, fmt.Sprintf("%d 项文件%s", len(s.files.entries), suffix))
-		}
-	}
-	return strings.Join(parts, " · ")
 }
 
 // ---------------- 主窗口启动页 ----------------
@@ -1124,7 +1086,8 @@ type homeFeature struct {
 
 // 按文字和数量徽标的宽度分配空间，溢出时保留两端的固定筛选项。
 func categoryTabs(c *ui.Context, width, height float32, filter *string, counts map[string]int, total int, state string, stateCount int) {
-	if *filter != state && counts[*filter] == 0 {
+	localCount, hasLocal := counts[localFilter]
+	if *filter != state && !(hasLocal && *filter == localFilter) && counts[*filter] == 0 {
 		*filter = ""
 	}
 	type tab struct {
@@ -1139,6 +1102,10 @@ func categoryTabs(c *ui.Context, width, height float32, filter *string, counts m
 	}
 	all, status := newTab("", "全部", total), newTab(state, state, stateCount)
 	available := width - all.width - status.width - 16
+	local := newTab(localFilter, localFilter, localCount)
+	if hasLocal {
+		available -= local.width
+	}
 	var tabs []tab
 	var used float32
 	for _, category := range sdk.Categories {
@@ -1212,6 +1179,9 @@ func categoryTabs(c *ui.Context, width, height float32, filter *string, counts m
 		draw(more, true)
 	}
 	ui.Box(c).Width(1).Height(16).Margin(0, 7).Background(colLineStrong)
+	if hasLocal {
+		draw(local, false)
+	}
 	draw(status, false)
 }
 
@@ -1253,7 +1223,6 @@ func (a *app) homeFeaturesGroup(c *ui.Context) {
 	}
 	for _, f := range []homeFeature{
 		{id: "apps", title: "应用搜索", desc: "搜索已安装应用", status: a.launcherAppStatus(), on: &a.settings.LauncherSearchApps},
-		{id: "files", title: "文件搜索", desc: "搜索桌面、下载、文档和主目录浅层", status: a.launcherFileStatus(), on: &a.settings.LauncherSearchFiles},
 	} {
 		add(sdk.CategorySearch, f)
 	}
@@ -1331,6 +1300,9 @@ func (a *app) homeFeatureRow(c *ui.Context, f homeFeature) {
 			featureIcon(c, f.id)
 		}
 		ui.Text(c, f.title).FontSize(14).Bold().MaxLines(1)
+		if active := a.plugins[strings.TrimPrefix(f.id, "plugin-")]; active != nil && active.process.Development {
+			pill(c, "开发版", colAccentSoft, colAccentStr)
+		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			if f.status != "" {
 				ui.Text(c, f.status).FontSize(12).TextColor(colTextMuted).MaxLines(2).Tooltip(f.desc)
@@ -1411,55 +1383,59 @@ func featureIcon(c *ui.Context, id string) {
 		ui.Image(c, toolIcon).Size(32, 32)
 		return
 	}
-	if id != "keyboard" && id != "provider" {
+	if id != "keyboard" && id != "provider" && id != "code" {
 		id = "app"
 	}
 	iconTile(c, id, 32, 9, colAccentStr.Alpha(0.12), colAccentStr)
 }
 
 func (a *app) homeFeatureTrigger(f homeFeature) string {
-	if id, ok := strings.CutPrefix(f.id, "plugin-"); ok {
-		text := "触发词 " + a.pluginKeyword(id)
-		if acc := a.pluginHotkey(id); acc != "" {
-			text += " · 快捷键 " + formatHotkey(acc)
-		}
-		return text
-	}
 	switch f.id {
 	case "translate":
 		return "快捷键 " + formatHotkey(a.settings.Hotkeys.Translate)
 	case "screenshot":
 		return "快捷键 " + formatHotkey(a.settings.Hotkeys.Screenshot)
-	case "image-compress":
-		return "触发词 " + a.imageCompressCommand()
-	case "vscode":
-		return "触发词 " + a.vscodeCommand()
-	case "trae":
-		return "触发词 " + a.traeCommand()
-	case "fork":
-		return "触发词 " + a.forkCommand()
 	}
-	return ""
+	id := strings.TrimPrefix(f.id, "plugin-")
+	var parts []string
+	if kw := a.pluginKeyword(id); kw != "" {
+		parts = append(parts, "触发词 "+kw)
+	}
+	if id != f.id {
+		if acc := a.pluginHotkey(id); acc != "" {
+			parts = append(parts, "快捷键 "+formatHotkey(acc))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
-// imageCompressCommandRow 渲染图片压缩触发词编辑行：与 VS Code 等快速打开
-// 的 projectCommandRow 同构，但省去命令探测状态，只负责改词与冲突校验。
-func (a *app) imageCompressCommandRow(c *ui.Context) {
+func (a *app) keywordRow(c *ui.Context, id, label string) {
+	p := a.plugins[id]
+	if p == nil {
+		return
+	}
 	settingsRow(c, "触发词", func() {
-		in := ui.TextInput(c.Key("image-compress-command"), &a.settings.ImageCompress.Command).
-			Placeholder("tiny").Label("图片压缩触发词").Height(34).Width(150)
-		if in.Changed() {
-			// 触发词在浮窗里必须唯一，被占用时「命令 + 回车」会被别的功能截走，
-			// 所以回退默认触发词并提示，处理方式与快速打开触发词一致。
-			if reason := a.imageCompressCommandConflict(a.settings.ImageCompress.Command); reason != "" {
-				a.settings.ImageCompress.Command = "tiny"
-				a.afterImageCompressCommandChange()
-				a.toast(reason)
-				return
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			in := ui.TextInput(c.Key("plugin-keyword-"+id), &a.pluginKeywordDraft).Placeholder("未设置").Label(label + "触发词").Height(32).Width(150)
+			if in.Changed() {
+				a.keywordEdited = true
 			}
-			a.afterImageCompressCommandChange()
-		}
+			if in.Submitted() || in.FocusLeft() && a.keywordEdited {
+				a.setPluginKeyword(id, a.pluginKeywordDraft)
+			}
+			if a.pluginKeyword(id) == "" {
+				if ghostBtn(c, "恢复默认").Label("恢复默认触发词").Clicked() {
+					a.setPluginKeyword(id, p.manifest.Keyword)
+				}
+			} else if ghostBtn(c, "清除").Label("清除触发词").Clicked() {
+				a.setPluginKeyword(id, "")
+			}
+		})
 	})
+}
+
+func (a *app) imageCompressCommandRow(c *ui.Context) {
+	a.keywordRow(c, "image-compress", "图片压缩")
 }
 
 // 只滚动配置项，主操作始终留在右下角。
@@ -1524,6 +1500,9 @@ func (a *app) featureModalView(c *ui.Context) {
 		})
 	})
 	if !open {
+		if a.keywordEdited {
+			a.setPluginKeyword(strings.TrimPrefix(id, "plugin-"), a.pluginKeywordDraft)
+		}
 		a.stopRecording()
 		a.featureModal = ""
 	}
@@ -1574,8 +1553,12 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 		// 屏幕录制权限由截图插件自己申请和提示，宿主不再重复检查。
 		a.hotkeyRecorder(c, "screenshot")
 	case "image-compress":
+		word := a.imageCompressCommand()
+		if word == "" {
+			word = "图片压缩"
+		}
 		if !a.settings.ImageCompress.Enabled {
-			ui.Text(c, "开启后在启动器输入 "+a.imageCompressCommand()+"，或从这里打开图片压缩窗口。").
+			ui.Text(c, "开启后在启动器输入 "+word+"，或从这里打开图片压缩窗口。").
 				FontSize(12).TextColor(colTextMuted)
 			return
 		}
@@ -1588,7 +1571,7 @@ func (a *app) featureSettingsBody(c *ui.Context, id string) {
 			}
 			ui.Text(c, engine).FontSize(14)
 		})
-		ui.Text(c, "在启动器输入 "+a.imageCompressCommand()+" 后回车。压缩参数可在压缩窗口中调整。").Margin(12, 0, 0, 0).FontSize(12).TextColor(colTextMuted)
+		ui.Text(c, "在启动器输入 "+word+" 后回车。压缩参数可在压缩窗口中调整。").Margin(12, 0, 0, 0).FontSize(12).TextColor(colTextMuted)
 	case "websearch":
 		if !a.settings.LauncherWebSearchEnabled {
 			ui.Text(c, "开启后可添加多个搜索引擎，默认提供百度、Google、Bing，也可以自定义。").
@@ -1646,21 +1629,17 @@ func (a *app) pluginSettingsBody(c *ui.Context, id string) {
 		ui.Text(c, "插件已卸载，设置不再可用。").FontSize(12).TextColor(colTextMuted)
 		return
 	}
-	settingsRow(c, "触发词", func() {
-		in := ui.TextInput(c.Key("plugin-keyword-"+id), &a.pluginKeywordDraft).
-			Placeholder(p.manifest.Keyword).Label(p.manifest.Name + "触发词").Height(34).Width(170)
-		if in.Changed() {
-			a.setPluginKeyword(id, a.pluginKeywordDraft)
-		}
-	})
+	a.keywordRow(c, id, p.manifest.Name)
 	a.hotkeyRecorder(c, "plugin-"+id)
 	ui.Text(c, "触发词用于启动器唤起；快捷键为全局快捷键，留空表示不注册。").Margin(12, 0, 0, 0).FontSize(12).TextColor(colTextMuted)
 }
 
-func (a *app) homeCommandsSection(c *ui.Context) {
-	ui.Text(c, "内置命令").FontSize(25).Bold()
-	ui.Text(c, "在启动器中输入命令后按回车执行。命令固定，不可修改。").FontSize(13).TextColor(colTextMuted)
-	ui.Column(c).Radius(12).Background(colCard).Border(1, colLine).Padding(16).Gap(8).Children(func() {
+func (a *app) commandsModal(c *ui.Context) {
+	ui.Column(c).Width(580).Gap(10).Children(func() {
+		if settingsHeader(c, "code", "内置命令", "关闭内置命令") {
+			a.configModal = ""
+		}
+		ui.Text(c, "在启动器中输入任一命令词，按回车执行。").FontSize(13).TextColor(colTextMuted)
 		for _, cmd := range builtinCommandTable() {
 			if cmd.enabled(a) {
 				builtinCommandRow(c, cmd.Names, cmd.Desc)
@@ -1761,32 +1740,31 @@ func launcherToolBadge(enabled bool, folders []string, checking, checked, ready 
 // projectTool 汇总一个项目工具（VS Code / Fork）在设置页需要的状态与回调。
 // 两者的设置内容只有命令、检测状态和文件夹列表，抽成一份避免重复。
 type projectTool struct {
-	id          string
-	label       string
-	placeholder string
-	command     *string
-	folders     *[]string
-	status      string
-	checking    bool
-	failed      bool
-	ready       bool
-	onCommand   func()
-	onRetry     func()
-	onPick      func()
-	onRemove    func(int)
-	emptyHint   string
+	id    string
+	label string
+
+	folders  *[]string
+	status   string
+	checking bool
+	failed   bool
+	ready    bool
+
+	onRetry   func()
+	onPick    func()
+	onRemove  func(int)
+	emptyHint string
 }
 
 func (a *app) vscodeTool() projectTool {
 	return projectTool{
-		id: "vscode", label: "VS Code", placeholder: "code",
-		command:   &a.settings.LauncherVSCodeCommand,
-		folders:   &a.settings.LauncherVSCodeFolders,
-		status:    a.vscodeStatusText(),
-		checking:  a.vscode.checking,
-		failed:    a.vscode.err != "",
-		ready:     a.vscodeIsReady(),
-		onCommand: a.afterToolCommandChange,
+		id: "vscode", label: "VS Code",
+
+		folders:  &a.settings.LauncherVSCodeFolders,
+		status:   a.vscodeStatusText(),
+		checking: a.vscode.checking,
+		failed:   a.vscode.err != "",
+		ready:    a.vscodeIsReady(),
+
 		onRetry:   a.detectVSCodeCommand,
 		onPick:    a.pickVSCodeFolders,
 		onRemove:  func(i int) { a.removeProjectFolder(&a.settings.LauncherVSCodeFolders, i, a.afterVSCodeFoldersChange) },
@@ -1796,14 +1774,14 @@ func (a *app) vscodeTool() projectTool {
 
 func (a *app) traeTool() projectTool {
 	return projectTool{
-		id: "trae", label: "Trae", placeholder: "trae",
-		command:   &a.settings.LauncherTraeCommand,
-		folders:   &a.settings.LauncherTraeFolders,
-		status:    a.traeStatusText(),
-		checking:  a.trae.checking,
-		failed:    a.trae.err != "",
-		ready:     a.traeIsReady(),
-		onCommand: a.afterToolCommandChange,
+		id: "trae", label: "Trae",
+
+		folders:  &a.settings.LauncherTraeFolders,
+		status:   a.traeStatusText(),
+		checking: a.trae.checking,
+		failed:   a.trae.err != "",
+		ready:    a.traeIsReady(),
+
 		onRetry:   a.detectTraeCommand,
 		onPick:    a.pickTraeFolders,
 		onRemove:  func(i int) { a.removeProjectFolder(&a.settings.LauncherTraeFolders, i, a.afterTraeFoldersChange) },
@@ -1813,14 +1791,14 @@ func (a *app) traeTool() projectTool {
 
 func (a *app) forkTool() projectTool {
 	return projectTool{
-		id: "fork", label: "Fork", placeholder: "fork",
-		command:   &a.settings.LauncherForkCommand,
-		folders:   &a.settings.LauncherForkFolders,
-		status:    a.forkStatusText(),
-		checking:  a.fork.checking,
-		failed:    a.fork.err != "",
-		ready:     a.forkIsReady(),
-		onCommand: a.afterToolCommandChange,
+		id: "fork", label: "Fork",
+
+		folders:  &a.settings.LauncherForkFolders,
+		status:   a.forkStatusText(),
+		checking: a.fork.checking,
+		failed:   a.fork.err != "",
+		ready:    a.forkIsReady(),
+
 		onRetry:   a.detectForkCommand,
 		onPick:    a.pickForkFolders,
 		onRemove:  func(i int) { a.removeProjectFolder(&a.settings.LauncherForkFolders, i, a.afterForkFoldersChange) },
@@ -1841,22 +1819,7 @@ func (a *app) forkCommandRow(c *ui.Context) { a.projectCommandRow(c, a.forkTool(
 func (a *app) forkFolderSection(c *ui.Context) { a.projectFolderSection(c, a.forkTool()) }
 
 func (a *app) projectCommandRow(c *ui.Context, t projectTool) {
-	settingsRow(c, "触发词", func() {
-		in := ui.TextInput(c.Key(t.id+"-command"), t.command).
-			Placeholder(t.placeholder).Label(t.label + " 触发词").Height(34).Width(150)
-		if in.Changed() {
-			// 触发词在浮窗里必须唯一，占用内置命令或搜索触发词后「命令 + 空格」
-			// 会被别的功能截走，所以这里拒绝保存并回退到默认触发词。
-			if reason := a.projectCommandConflict(*t.command); reason != "" {
-				*t.command = ""
-				t.onCommand()
-				a.toast(reason)
-				return
-			}
-			t.onCommand()
-		}
-	})
-
+	a.keywordRow(c, t.id, t.label+" ")
 	ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
 		name, color := "check", colSuccess
 		switch {
@@ -1875,21 +1838,15 @@ func (a *app) projectCommandRow(c *ui.Context, t projectTool) {
 			t.onRetry()
 		}
 	})
-	ui.Text(c, "示例：输入 "+toolCommand(t)+" + 空格，再输入项目名；回车用 "+t.label+" 打开。").
+	word := a.pluginKeyword(t.id)
+	if word == "" {
+		word = strings.ReplaceAll(a.pluginTitle(t.id), " ", "")
+	}
+	ui.Text(c, "示例：输入 "+word+" + 空格，再输入项目名；回车用 "+t.label+" 打开。").
 		FontSize(11).TextColor(colTextMuted)
 }
 
 // toolCommand 读取配置里的命令，留空时用工具自己的默认值。
-func toolCommand(t projectTool) string {
-	if t.command == nil {
-		return t.placeholder
-	}
-	if cmd := strings.TrimSpace(*t.command); cmd != "" {
-		return cmd
-	}
-	return t.placeholder
-}
-
 func (a *app) projectFolderSection(c *ui.Context, t projectTool) {
 	ui.Row(c).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Gap(3).Children(func() {
@@ -1961,7 +1918,7 @@ func (a *app) webSearchSettings(c *ui.Context) {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					fieldLabel("触发词")
 					if in := ui.TextInput(c.Key("websearch-command-"+eng.ID), &eng.Command).
-						Placeholder("如 bd").Height(36).Grow(1); in.Changed() {
+						Placeholder("未设置").Height(36).Grow(1); in.Submitted() || in.FocusLeft() {
 						// 触发词在浮窗里必须唯一，冲突时回退，避免永远匹配不到。
 						if reason := a.webSearchCommandConflict(eng.ID, eng.Command); reason != "" {
 							eng.Command = ""
@@ -1969,6 +1926,23 @@ func (a *app) webSearchSettings(c *ui.Context) {
 							a.toast(reason)
 						} else {
 							a.afterWebSearchChange()
+						}
+					}
+					if eng.Command != "" {
+						if ghostBtn(c, "清除").Label("清除" + eng.Name + "触发词").Clicked() {
+							eng.Command = ""
+							a.afterWebSearchChange()
+						}
+					} else {
+						for _, preset := range a.webSearchPresets() {
+							if preset.ID == eng.ID && ghostBtn(c, "恢复默认").Clicked() {
+								if reason := a.webSearchCommandConflict(eng.ID, preset.Command); reason != "" {
+									a.toast(reason)
+								} else {
+									eng.Command = preset.Command
+									a.afterWebSearchChange()
+								}
+							}
 						}
 					}
 				})
@@ -2004,18 +1978,6 @@ func (a *app) webSearchSettings(c *ui.Context) {
 			}
 		})
 	})
-}
-
-// afterToolCommandChange 保存触发词改动。触发词只影响「命令 + 空格」的
-// 输入匹配，不重新探测，已检测到的命令保持不变。
-func (a *app) afterToolCommandChange() {
-	if err := a.persist(); err != nil {
-		a.toast("保存失败：" + err.Error())
-		return
-	}
-	if a.launcher != nil {
-		a.launcher.vscodeChanged()
-	}
 }
 
 func (a *app) pickVSCodeFolders() {
@@ -2186,31 +2148,6 @@ func (a *app) launcherAppStatus() string {
 		return fmt.Sprintf("应用：已加载 %d 个", len(s.apps))
 	default:
 		return "应用：尚未加载"
-	}
-}
-
-func (a *app) launcherFileStatus() string {
-	if !a.settings.LauncherSearchFiles {
-		return "文件：已关闭搜索"
-	}
-	s := a.launcher
-	switch {
-	case s == nil:
-		return "文件：首次唤起时后台建立索引"
-	case s.files == nil:
-		return "文件：尚未建立索引"
-	case s.files.building:
-		return "文件：正在建立索引…"
-	case s.files.built:
-		suffix := ""
-		if s.files.stats.truncated {
-			suffix = "（已达上限）"
-		} else if s.files.stats.errors > 0 {
-			suffix = "（部分目录无权限，可在系统设置中允许访问桌面/文档/下载）"
-		}
-		return fmt.Sprintf("文件：已索引 %d 项%s", len(s.files.entries), suffix)
-	default:
-		return "文件：尚未建立索引"
 	}
 }
 

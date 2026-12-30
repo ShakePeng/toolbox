@@ -10,7 +10,7 @@ import (
 	"image/draw"
 	"image/png"
 	"log"
-	"os"
+
 	"runtime"
 	"strings"
 	"time"
@@ -20,36 +20,10 @@ import (
 )
 
 const (
-	// v3Development 是编译期构建身份：开发构建使用独立的开发身份（应用名
-	// Toolbox V3 Dev、不接入更新通道、不迁移 2.x 配置），正式发布构建为 false。
-	v3Development = false
-
 	appSubtitle = "轻巧的桌面工具箱"
 	// releasePageURL 是 GitHub 发布页，“查看 Releases”和更新说明都指向它。
 	releasePageURL = "https://github.com/ShakePeng/toolbox/releases"
 )
-
-// devMode 决定是否开启插件开发能力：dev-plugins 监听、本地插件页面，
-// 以及默认不占用全局快捷键。开发构建始终开启；正式构建只在启动参数带
-// --dev 或环境变量 TOOLBOX_DEV=1 时开启。只认启动参数，不写配置文件、
-// 不提供界面开关，避免普通用户误开本地插件加载。
-var devMode = v3Development || devRequested(os.Args[1:], os.Getenv)
-
-// devRequested 判断启动参数是否要求开启插件开发模式。
-func devRequested(args []string, getenv func(string) string) bool {
-	if getenv("TOOLBOX_DEV") == "1" {
-		return true
-	}
-	for _, arg := range args {
-		if arg == "--" {
-			break
-		}
-		if arg == "--dev" {
-			return true
-		}
-	}
-	return false
-}
 
 // 正式升级沿用 2.x 的单实例锁和用户目录。开发版始终使用独立身份。
 var appName = func() string {

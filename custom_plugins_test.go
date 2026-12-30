@@ -26,11 +26,11 @@ func TestCustomPage(t *testing.T) {
 		a.settings.LightTheme = light
 		a.storePage.ready = true
 		tt := ui.NewTester(a.view, 900, 640)
-		if err := tt.Click("自定义插件"); err != nil {
+		if err := tt.Click("插件开发"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !tt.HasText("导入 ZIP") || !tt.HasText("尚未安装自定义插件") {
+		if tt.HasText("安装本地插件") || !tt.HasText("添加项目") {
 			t.Fatal(tt.Texts())
 		}
 		snapshot := func(name string) {
@@ -88,6 +88,20 @@ func TestCustomPage(t *testing.T) {
 		if tt.Clipboard() != "保留原内容" || a.toastMsg != "复制失败："+io.ErrClosedPipe.Error() {
 			t.Fatal("复制失败未提示", a.toastMsg)
 		}
+		if err := tt.Click("插件商店"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("安装本地插件") || tt.HasText("添加项目") {
+			t.Fatal(tt.Texts())
+		}
+		if err := tt.Click("本地插件"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("暂无本地插件") {
+			t.Fatal(tt.Texts())
+		}
 		var p store.Custom
 		if err := json.Unmarshal([]byte(demoManifest("darwin-arm64")), &p.PackageManifest); err != nil {
 			t.Fatal(err)
@@ -121,6 +135,36 @@ func TestCustomPage(t *testing.T) {
 			t.Fatal("安装列表空白")
 		}
 		snapshot("list")
+		if err := tt.Click("详情" + p.Name); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.details == nil || !a.details.local || a.details.loading || !tt.HasText("当前版本：v"+p.Version) {
+			t.Fatal(tt.Texts())
+		}
+		if err := tt.Click("关闭详情"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		a.storePage.query = "demo-23"
+		tt.Frame()
+		if !tt.HasText(p.Name) || !tt.HasText("1") {
+			t.Fatal("本地搜索未生效", tt.Texts())
+		}
+		a.storePage.query = "不存在的项目"
+		tt.Frame()
+		if !tt.HasText("没有匹配的插件") || a.storePage.filter != localFilter {
+			t.Fatal("搜索后应保留本地分类", tt.Texts())
+		}
+		a.storePage.query = ""
+		tt.Frame()
+		if err := tt.Click("已安装"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText(p.Name) || !tt.HasText("本地") {
+			t.Fatal(tt.Texts())
+		}
 		if err := tt.Click("卸载" + p.Name); err != nil {
 			t.Fatal(err)
 		}

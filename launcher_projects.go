@@ -54,6 +54,9 @@ func (a *app) projectSources() []launcherProjectSource {
 		case "trae":
 			src.prefix, src.folders = a.traeCommand(), a.settings.LauncherTraeFolders
 		}
+		if src.prefix == "" {
+			src.prefix = strings.ReplaceAll(p.manifest.Name, " ", "")
+		}
 		out = append(out, src)
 	}
 	return out
@@ -80,6 +83,9 @@ func (s *launcherSession) projectQuery() (launcherProjectSource, string, bool) {
 	for _, src := range s.app.projectSources() {
 		prefix := strings.TrimSpace(src.prefix)
 		if prefix == "" {
+			continue
+		}
+		if s.app.pluginKeyword(src.id) == "" && !strings.EqualFold(prefix, command) {
 			continue
 		}
 		// 命令部分可以只输入触发词的前缀，少打几个字符也能进项目模式。

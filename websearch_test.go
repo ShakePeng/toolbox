@@ -16,7 +16,7 @@ func TestBuildWebSearchURL(t *testing.T) {
 }
 
 func TestWebSearchQuery(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.app.settings.LauncherWebSearchEnabled = true
 	s.app.settings.LauncherWebSearchEngines = []LauncherSearchEngine{
 		{ID: "baidu", Name: "百度", Command: "bd", URL: "https://www.baidu.com/s?wd=%s"},
@@ -44,7 +44,7 @@ func TestWebSearchQuery(t *testing.T) {
 }
 
 func TestWebSearchLauncherOpensURL(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.app.settings.LauncherWebSearchEnabled = true
 	s.app.settings.LauncherWebSearchEngines = []LauncherSearchEngine{
 		{ID: "baidu", Name: "百度", Command: "bd", URL: "https://www.baidu.com/s?wd=%s"},
@@ -68,7 +68,7 @@ func TestWebSearchLauncherOpensURL(t *testing.T) {
 
 // 只输入触发词时先给提示行，回车补全成「触发词 + 空格」。
 func TestWebSearchPrefixCompletes(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.app.settings.LauncherWebSearchEnabled = true
 	s.app.settings.LauncherWebSearchEngines = []LauncherSearchEngine{
 		{ID: "baidu", Name: "百度", Command: "bd", URL: "https://www.baidu.com/s?wd=%s"},

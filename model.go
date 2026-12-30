@@ -10,7 +10,7 @@ import (
 
 // configSchemaVersion 是落盘配置的版本。迁移必须按版本逐级判断，
 // 不能只看“小于当前版本”，否则升级到 v3 会把 v2 用户的搜索源选择覆盖掉。
-const configSchemaVersion = 18
+const configSchemaVersion = 19
 
 // 云端批量同时压缩的张数：默认 3 张，实测 3 → 5 收益有限，再高容易撞 TinyPNG 限流。
 const (
@@ -35,14 +35,13 @@ type HotkeySettings struct {
 
 // Settings 是应用级设置，对应原 AppSettings。
 type Settings struct {
-	LightTheme          bool           `json:"lightTheme"`
-	QuitOnMainClose     bool           `json:"quitOnMainClose"`
-	SchemaVersion       int            `json:"schemaVersion"`
-	Hotkeys             HotkeySettings `json:"hotkeys"`
-	TranslationEnabled  bool           `json:"translationEnabled"`
-	ScreenshotEnabled   bool           `json:"screenshotEnabled"`
-	LauncherSearchApps  bool           `json:"launcherSearchApps"`
-	LauncherSearchFiles bool           `json:"launcherSearchFiles"`
+	LightTheme         bool           `json:"lightTheme"`
+	QuitOnMainClose    bool           `json:"quitOnMainClose"`
+	SchemaVersion      int            `json:"schemaVersion"`
+	Hotkeys            HotkeySettings `json:"hotkeys"`
+	TranslationEnabled bool           `json:"translationEnabled"`
+	ScreenshotEnabled  bool           `json:"screenshotEnabled"`
+	LauncherSearchApps bool           `json:"launcherSearchApps"`
 	// LauncherVSCode 系列字段属于启动器的自定义命令。默认关闭，
 	// 命令留空时按 code 处理，项目文件夹可以配置多个。
 	LauncherVSCodeEnabled bool     `json:"launcherVSCodeEnabled"`
@@ -74,12 +73,9 @@ type Settings struct {
 	// PluginKeywords 覆盖插件清单里的启动器触发词；缺省使用清单 Keyword。
 	PluginKeywords map[string]string `json:"pluginKeywords,omitempty"`
 	// PluginHotkeys 覆盖插件清单里的全局快捷键；缺省使用清单 Hotkey。
-	PluginHotkeys map[string]string `json:"pluginHotkeys,omitempty"`
-	// LocalDebug 是开发模式的本地调试开关：开启后侧栏只显示本地插件入口，
-	// 关闭后只显示插件商店；非开发模式忽略。
-	LocalDebug             bool `json:"localDebug,omitempty"`
-	LaunchAtLogin          bool `json:"launchAtLogin"`
-	HasCompletedOnboarding bool `json:"hasCompletedOnboarding"`
+	PluginHotkeys          map[string]string `json:"pluginHotkeys,omitempty"`
+	LaunchAtLogin          bool              `json:"launchAtLogin"`
+	HasCompletedOnboarding bool              `json:"hasCompletedOnboarding"`
 }
 
 // LauncherSearchEngine 是一个网页搜索源。URL 用 %s 表示查询词占位符。
@@ -186,7 +182,7 @@ const defaultOpenAIBaseURL = "https://api.openai.com/v1"
 // 启动器是主入口，默认就绑定一个键（⌥Space / Ctrl+Alt+Space）。
 func defaultHotkeys() HotkeySettings {
 	// 同时运行正式版时不抢占全局按键，开发者仍可手动录制。
-	if devMode {
+	if v3Development {
 		return HotkeySettings{}
 	}
 	if runtime.GOOS == "darwin" {
@@ -197,13 +193,11 @@ func defaultHotkeys() HotkeySettings {
 
 func defaultSettings() Settings {
 	return Settings{
-		SchemaVersion:      configSchemaVersion,
-		Hotkeys:            defaultHotkeys(),
-		TranslationEnabled: true,
-		ScreenshotEnabled:  true,
-		LauncherSearchApps: true,
-		// 启动器成了主入口，文件搜索默认打开，否则浮窗看起来只是个应用启动器。
-		LauncherSearchFiles:      true,
+		SchemaVersion:            configSchemaVersion,
+		Hotkeys:                  defaultHotkeys(),
+		TranslationEnabled:       true,
+		ScreenshotEnabled:        true,
+		LauncherSearchApps:       true,
 		LauncherVSCodeEnabled:    false,
 		LauncherVSCodeCommand:    "code",
 		LauncherVSCodeFolders:    nil,

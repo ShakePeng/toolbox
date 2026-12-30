@@ -16,8 +16,11 @@ func TestHomeFeatureRows(t *testing.T) {
 		a.settings.LauncherVSCodeCommand = "myeditor"
 		tt := ui.NewTester(a.view, w, 1200)
 		tt.Frame()
+		if tt.HasText("文件搜索") {
+			t.Fatal("功能中心不应展示文件搜索")
+		}
 		var prev ui.Rect
-		for _, title := range []string{"划词翻译", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开", "文件对比", "网页搜索", "应用搜索", "文件搜索", "AI 快问", "截图标注", "图片压缩"} {
+		for _, title := range []string{"划词翻译", "VS Code 快速打开", "Trae 快速打开", "Fork 快速打开", "文件对比", "网页搜索", "应用搜索", "AI 快问", "截图标注", "图片压缩"} {
 			r, ok := tt.Find(title)
 			if !ok || prev.W > 0 && (prev.X != r.X || r.Y <= prev.Y+prev.H) {
 				t.Fatalf("%d 窗口功能行错位 %s %v", w, title, r)

@@ -159,7 +159,7 @@ func manualGuide(c *ui.Context) {
 		{"03   保存 manifest.json", "清单位于 ZIP 根目录。id 以小写字母开头，仅含小写字母、数字与连字符，最多 64 个字符。宿主自动加 custom- 前缀。触发词至少两个字符且不含空白。version 是插件版本，apiVersion 是通信协议版本。", demoManifest(storePlatform)},
 		{"04   声明权限", "按实际用途在 permissions 数组填写 SDK 权限名。示例不需要额外权限。声明用于安装前告知用户，无法限制程序实际访问。下面列出可用权限。", ""},
 		{"05   编译并压缩", "针对当前平台 " + storePlatform + " 构建。macOS 用终端，Windows 用 PowerShell。entry 必须指向压缩包中的程序，勿额外套一层目录。重新打包前移走旧 ZIP。", build},
-		{"06   导入与调试", "点击「导入 ZIP」，选择 demo.zip 并确认安装。在启动器输入 demo 并回车，打开「运行日志」查看 custom-demo 的“示例插件已运行”。可重新导入同版本调试。", ""},
+		{"06   导入与调试", "在「插件开发」中选择「添加项目」调试源码，或通过「插件商店 → 安装本地插件」安装 demo.zip。在启动器输入 demo 并回车，打开「运行日志」查看 custom-demo 的“示例插件已运行”。可重新导入同版本调试。", ""},
 		{"07   排查常见错误", "找不到入口时检查 ZIP 根目录与路径大小写。平台不匹配时检查 CPU 架构。握手失败时检查 apiVersion 和 stdout 输出。关闭窗口并等待任务完成后再替换。新版无法运行时可重新导入旧 ZIP。", ""},
 	}
 	for i, s := range steps {

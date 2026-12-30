@@ -168,42 +168,8 @@ func buildLauncherAppEntries(apps []mygo.InstalledApp) []launcherAppEntry {
 	return entries
 }
 
-// ensureFileIndex 首次需要文件搜索时在后台建索引。索引是会话级的，
-// 关闭插件或重建缓存后重新构建。
-func (s *launcherSession) ensureFileIndex() {
-	if s == nil || s.app == nil || !s.app.settings.LauncherSearchFiles {
-		return
-	}
-	if s.files != nil && (s.files.built || s.files.building) {
-		return
-	}
-	if s.win == nil || s.closed {
-		return
-	}
-	if s.files == nil {
-		s.files = &launcherFileIndex{}
-	}
-	s.files.building = true
-	// App.Path 在主线程取好再交给 goroutine，避免平台路径 API 的线程约束。
-	opts := defaultLauncherIndexOptions()
-	win := s.win
-	gen := s.gen
-	go func() {
-		entries, stats := buildLauncherFileIndex(opts)
-		win.Update(func() {
-			if s.closed || s.app.quitting || s.gen != gen || s.files == nil {
-				return
-			}
-			s.files.entries = entries
-			s.files.stats = stats
-			s.files.building = false
-			s.files.built = true
-			log.Printf("启动器文件索引：%d 个文件，%d 个目录，跳过 %d，错误 %d，截断 %v",
-				stats.files, stats.dirs, stats.skipped, stats.errors, stats.truncated)
-			s.rebuildResults()
-			s.app.refreshMain()
-		})
-	}()
+func launcherPathKey(path string) string {
+	return strings.ToLower(filepath.Clean(path))
 }
 
 // prefetchIcons 只为当前结果中的应用取图标。FileIcon 内部会切到主线程，
@@ -307,7 +273,7 @@ func (s *launcherSession) runReindexCommand() {
 	s.rebuildCaches()
 }
 
-// rebuildCaches 丢弃应用/文件/图标缓存并重新加载。旧的 goroutine 结果
+// rebuildCaches 丢弃应用和图标缓存并重新加载。旧的 goroutine 结果
 // 会因为 gen 不匹配被丢弃。
 func (s *launcherSession) rebuildCaches() {
 	if s == nil {
@@ -318,12 +284,10 @@ func (s *launcherSession) rebuildCaches() {
 	s.appsLoaded = false
 	s.appsLoading = false
 	s.appsErr = ""
-	s.files = nil
 	s.icons = make(map[string]*launcherIcon)
 	s.iconSem = make(chan struct{}, launcherIconConcurrency)
 	s.rebuildResults()
 	s.ensureApps()
-	s.ensureFileIndex()
 	s.refresh()
 	s.app.refreshMain()
 }

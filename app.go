@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"sort"
@@ -16,16 +15,16 @@ import (
 
 // app 是整个界面的状态。字段都在主线程读写：view 与各种回调。
 type app struct {
-	logs           *logStore
-	custom         customPage
-	storePage      storeView
-	localStorePage storeView
+	logs      *logStore
+	custom    customPage
+	storePage storeView
 	// storeBusy 是全局插件操作锁（安装/卸载/旧版恢复），值为插件 ID 或 upgradeBusy。
-	storeBusy    string
-	storeConfirm *pluginConfirmation
-	// devManifests 是 dev-plugins 热重载监听到的插件，优先级最高。
+	storeBusy      string
+	storeConfirm   *pluginConfirmation
+	details        *pluginDetails
+	projects       map[string]*debugProject
+	projectPrompt  *debugProject
 	devManifests   []sdk.Manifest
-	devWatchStop   context.CancelFunc
 	plugins        map[string]*devPlugin
 	pluginCommands []builtinCommand
 	stopPlugins    func()
@@ -51,13 +50,13 @@ type app struct {
 	aiDraft   *aiSupplierDraft
 	aiTest    *supplierTest
 	recording string
-	// configModal 表示功能配置弹窗打开的类型：translate / screenshot / launcher-hotkey，
-	// 空串表示没有打开。截图和翻译不再有独立页面，配置都收进弹窗。
+	// configModal 记录功能中心顶部打开的弹窗。
 	configModal string
 	// featureModal 是功能中心里打开设置弹框的功能 id（translate / screenshot 等），
 	// 空串表示没有弹框；配置不再内联展开，全部收进弹框。
 	featureModal                string
 	pluginKeywordDraft          string
+	keywordEdited               bool
 	featureQuery, featureFilter string
 	featureCollapsed            map[string]bool
 
@@ -100,7 +99,7 @@ func (a *app) openSection(id string) {
 	a.refreshMain()
 }
 
-// openConfigModal 打开配置弹窗（目前只有启动器快捷键）。主窗口可能处于
+// openConfigModal 打开功能中心弹窗。主窗口可能处于
 // 隐藏状态（例如从启动器命令的引导跳转过来），必须先把窗口唤起来，
 // 否则弹窗没人看得见。
 func (a *app) openConfigModal(kind string) {
@@ -115,9 +114,8 @@ func (a *app) openConfigModal(kind string) {
 func (a *app) openFeatureModal(id string) {
 	a.configModal = ""
 	a.featureModal = id
-	if pluginID, ok := strings.CutPrefix(id, "plugin-"); ok {
-		a.pluginKeywordDraft = a.pluginKeyword(pluginID)
-	}
+	a.keywordEdited = false
+	a.pluginKeywordDraft = a.pluginKeyword(strings.TrimPrefix(id, "plugin-"))
 	a.section = "overview"
 	a.showMain()
 	a.refreshMain()
@@ -131,9 +129,8 @@ type sectionItem struct {
 
 func newApp() *app {
 	return &app{
-		section:        "overview",
-		registered:     map[string]string{},
-		localStorePage: storeView{local: true},
+		section:    "overview",
+		registered: map[string]string{},
 	}
 }
 
@@ -240,6 +237,7 @@ func (a *app) view(c *ui.Context) {
 			a.configModalView(c)
 
 			a.storeConfirmModal(c)
+			a.detailsModal(c)
 			a.customModal(c)
 		})
 	})
@@ -347,8 +345,6 @@ func (a *app) navItem(c *ui.Context, it sectionItem) {
 			a.openLog()
 		case "store":
 			a.loadStore(&a.storePage, storeCached)
-		case "local-store":
-			a.loadStore(&a.localStorePage, storeCached)
 		}
 	}
 }
@@ -384,12 +380,8 @@ func (a *app) content(c *ui.Context) {
 					switch a.section {
 					case "store":
 						a.storeSection(c, &a.storePage)
-					case "local-store":
-						a.storeSection(c, &a.localStorePage)
 					case "custom":
 						a.customSection(c)
-					case "commands":
-						a.homeCommandsSection(c)
 					case "ai":
 						a.aiSection(c)
 					case "settings":
@@ -409,6 +401,11 @@ func (a *app) overviewSection(c *ui.Context) {
 	hotkey := a.settings.Hotkeys.Launcher
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "功能中心").FontSize(25).Bold()
+		b := ghostBtn(c.Key("commands-help"), "").Label("内置命令").Tooltip("查看内置命令").Size(28, 28).Padding(0).Border(0, ui.Transparent).Center()
+		b.Children(func() { ui.Icon(c, icon("circle-alert")).FontSize(18).TextColor(colTextSoft) })
+		if b.Clicked() {
+			a.configModal = "commands"
+		}
 		ui.Spacer(c)
 		if hotkey == "" {
 			ui.Text(c, "启动器").FontSize(13).Bold()
@@ -440,7 +437,7 @@ func (a *app) welcomeCard(c *ui.Context) {
 		Background(colAccentSoft).Border(1, colLine).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
 			ui.Text(c, "先按一次快捷键试试").FontSize(15).Bold()
-			ui.Text(c, "唤起浮窗后输入应用名或文件名回车打开；输入「reindex」等命令词可以执行内置命令。").
+			ui.Text(c, "唤起浮窗后输入应用名回车打开；输入「reindex」等命令词可以执行内置命令。").
 				FontSize(12).TextColor(colTextSoft).MaxLines(2)
 		})
 		if secondaryBtn(c, "知道了").Clicked() {
@@ -455,8 +452,7 @@ func (a *app) welcomeCard(c *ui.Context) {
 
 // ---------------- 配置弹窗 ----------------
 
-// configModalView 渲染配置弹窗。目前只剩启动器快捷键一种：各功能的设置
-// 走 featureModalView 的功能弹框。
+// configModalView 展示启动器快捷键设置或内置命令列表。
 func (a *app) configModalView(c *ui.Context) {
 	if a.configModal == "" {
 		return
@@ -464,7 +460,10 @@ func (a *app) configModalView(c *ui.Context) {
 	kind := a.configModal
 	open := true
 	ui.Modal(c, &open, func() {
-		if kind == "launcher-hotkey" {
+		switch kind {
+		case "commands":
+			a.commandsModal(c)
+		case "launcher-hotkey":
 			a.launcherHotkeyModal(c)
 		}
 	})
@@ -602,18 +601,6 @@ func (a *app) settingsSection(c *ui.Context) {
 					_ = a.persist()
 				}
 			})
-			if devMode {
-				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).Gap(3).Children(func() {
-						ui.Text(c, "本地调试").FontSize(13)
-						ui.Text(c, "开启后只显示本地插件入口，关闭后只显示插件商店").FontSize(11).TextColor(colTextMuted)
-					})
-					on := a.settings.LocalDebug
-					if ui.Switch(c, &on).Label("本地调试开关").Changed() {
-						a.setLocalDebug(on)
-					}
-				})
-			}
 		})
 	})
 
@@ -770,16 +757,9 @@ func ghostBtn(c *ui.Context, label string) ui.Element {
 // ---------------- 动作 ----------------
 
 func (a *app) visibleSections() []sectionItem {
-	items := []sectionItem{{"overview", "功能中心", "home"}}
-	if !devMode || !a.settings.LocalDebug {
-		items = append(items, sectionItem{"store", "插件商店", "store"})
-	}
-	if devMode && a.settings.LocalDebug {
-		items = append(items, sectionItem{"local-store", "本地插件", "folder"})
-	}
+	items := []sectionItem{{"overview", "功能中心", "home"}, {"store", "插件商店", "store"}}
 	items = append(items,
-		sectionItem{"custom", "自定义插件", "folder"},
-		sectionItem{"commands", "内置命令", "code"},
+		sectionItem{"custom", "插件开发", "folder"},
 		sectionItem{"ai", "AI供应商", "provider"},
 		sectionItem{"logs", "运行日志", "file"},
 		sectionItem{"settings", "设置", "settings"},

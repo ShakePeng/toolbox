@@ -55,7 +55,7 @@ func TestScanProjectFoldersGitOnly(t *testing.T) {
 
 // 项目模式下按当前源选择打开方式：Fork 用 launchForkProject。
 func TestActivateProjectUsesForkLauncher(t *testing.T) {
-	s, vscodeLaunched, _ := newTestLauncherSession()
+	s, vscodeLaunched := newTestLauncherSession()
 	s.app.settings.LauncherForkEnabled = true
 	forkLaunched := ""
 	s.launchForkProject = func(path string) error {

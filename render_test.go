@@ -36,7 +36,7 @@ func TestRenderSnapshots(t *testing.T) {
 		{"overview_vscode_modal_1080", "overview", 1080, 900, false},
 		{"overview_websearch_modal_1080", "overview", 1080, 900, false},
 		{"overview_fork_modal_1080", "overview", 1080, 900, false},
-		{"commands_1080", "commands", 1080, 760, false},
+		{"commands_1080", "overview", 1080, 760, false},
 		{"ai_1080", "ai", 1080, 760, false},
 		{"settings_1080", "settings", 1080, 760, false},
 		{"translate_light", "overview", 900, 640, false},
@@ -91,6 +91,9 @@ func TestRenderSnapshots(t *testing.T) {
 		if s.name == "modal_provider_from_feature_1080" {
 			a.featureModal = "translate"
 		}
+		if s.name == "commands_1080" {
+			a.configModal = "commands"
+		}
 		if s.name == "modal_launcher_hotkey_1080" {
 			a.configModal = "launcher-hotkey"
 		}
@@ -116,7 +119,7 @@ func TestRenderSnapshots(t *testing.T) {
 
 	// 启动器浮窗使用独立会话，和主窗口分开渲染：空查询展示触发词与快捷键，
 	// 有查询时按结果数量自适应高度。
-	launcher, _, _ := newTestLauncherSession()
+	launcher, _ := newTestLauncherSession()
 	renderLauncher := func(name string, query string) {
 		launcher.query = query
 		launcher.rebuildResults()
@@ -153,7 +156,7 @@ func TestRenderSnapshots(t *testing.T) {
 	renderSession("launcher_projects.png", project)
 
 	// Fork 项目模式：只列 Git 仓库，结果图标用 Fork 应用图标。
-	fork, _, _ := newTestLauncherSession()
+	fork, _ := newTestLauncherSession()
 	fork.app.settings.LauncherVSCodeEnabled = false
 	fork.app.settings.LauncherForkEnabled = true
 	fork.app.settings.LauncherForkCommand = "fork"

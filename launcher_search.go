@@ -10,13 +10,11 @@ import (
 	"github.com/mozillazg/go-pinyin"
 )
 
-// 启动器结果类型。应用和文件混排展示，但排序时应用优先。
+// 启动器结果类型。
 type launcherKind uint8
 
 const (
 	launcherKindApp launcherKind = iota
-	launcherKindFile
-	launcherKindDir
 	launcherKindProject
 	// launcherKindAction 是命令触发的操作行（如进入项目模式），不对应文件或应用。
 	launcherKindAction
@@ -59,8 +57,6 @@ func (k launcherKind) label() string {
 	switch k {
 	case launcherKindApp:
 		return "应用"
-	case launcherKindDir:
-		return "文件夹"
 	case launcherKindProject:
 		return "项目"
 	case launcherKindAction:
@@ -70,7 +66,7 @@ func (k launcherKind) label() string {
 	case launcherKindCommand:
 		return "命令"
 	default:
-		return "文件"
+		return ""
 	}
 }
 
@@ -121,28 +117,8 @@ func launcherNameKeys(name string) [3]string {
 	return [3]string{joined.String(), initials.String(), initials.String() + joined.String()[tail:]}
 }
 
-// launcherFileEntry 是文件索引中的一项。
-type launcherFileEntry struct {
-	path      string
-	name      string
-	dir       string
-	nameLower string
-	pathLower string
-	isDir     bool
-	// depth 是从索引根算起的层级，rank 是根目录优先级；两者只用于排序。
-	depth int
-	rank  int
-}
-
-type launcherSources struct {
-	apps         []launcherAppEntry
-	files        []launcherFileEntry
-	includeApps  bool
-	includeFiles bool
-}
-
 // launcherFilter 过滤并排序结果。空查询时由浮窗单独展示操作提示。
-func launcherFilter(query string, src launcherSources, limit int) []launcherItem {
+func launcherFilter(query string, apps []launcherAppEntry, limit int) []launcherItem {
 	if limit <= 0 {
 		return nil
 	}
@@ -152,44 +128,20 @@ func launcherFilter(query string, src launcherSources, limit int) []launcherItem
 	}
 
 	items := make([]launcherItem, 0, limit*2)
-	if src.includeApps {
-		for _, a := range src.apps {
-			score := launcherScoreTerms(terms, a.nameLower, a.pathLower+" "+a.altLower, a.nameKeys)
-			if score < 0 {
-				continue
-			}
-			items = append(items, launcherItem{
-				kind:     launcherKindApp,
-				title:    a.app.Name,
-				subtitle: a.subtitle,
-				path:     a.app.Path,
-				app:      a.app,
-				score:    score,
-			})
+	for _, a := range apps {
+		score := launcherScoreTerms(terms, a.nameLower, a.pathLower+" "+a.altLower, a.nameKeys)
+		if score < 0 {
+			continue
 		}
+		items = append(items, launcherItem{
+			kind:     launcherKindApp,
+			title:    a.app.Name,
+			subtitle: a.subtitle,
+			path:     a.app.Path,
+			app:      a.app,
+			score:    score,
+		})
 	}
-	if src.includeFiles {
-		for _, f := range src.files {
-			score := launcherScoreTerms(terms, f.nameLower, f.pathLower, [3]string{})
-			if score < 0 {
-				continue
-			}
-			// 浅层文件更可能是用户想找的，同分时优先。
-			score -= min(f.depth*4, 40)
-			kind := launcherKindFile
-			if f.isDir {
-				kind = launcherKindDir
-			}
-			items = append(items, launcherItem{
-				kind:     kind,
-				title:    f.name,
-				subtitle: f.dir,
-				path:     f.path,
-				score:    score,
-			})
-		}
-	}
-
 	items = dedupeLauncherItems(items)
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]

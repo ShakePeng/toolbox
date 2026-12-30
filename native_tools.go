@@ -54,11 +54,18 @@ func (a *app) sendTranslation(traceID, text, mode string) {
 			return
 		}
 		request := cmd
+		if request.Action == "open" {
+			p.calls++
+			p.pending++
+		}
 		go func() {
 			ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 			defer cancel()
 			r, err := p.process.Call(ctx, request)
 			a.win.Update(func() {
+				if request.Action == "open" {
+					p.pending--
+				}
 				if a.quitting || a.plugins["translate"] != p || seq != a.translationSeq {
 					return
 				}
@@ -122,12 +129,15 @@ func (a *app) captureWithPlugin(traceID string) {
 	if a.storeBusy == "screenshot" {
 		return
 	}
+	p.calls++
+	p.pending++
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 		defer cancel()
 		_, err := p.process.Call(ctx, sdk.Command{TraceID: traceID, Action: "open"})
 		if err != nil {
 			a.win.Update(func() {
+				p.pending--
 				if a.quitting || a.plugins["screenshot"] != p || !a.settings.ScreenshotEnabled {
 					return
 				}

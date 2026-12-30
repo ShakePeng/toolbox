@@ -100,6 +100,9 @@ func (p *Process) Call(ctx context.Context, c sdk.Command) (reply sdk.Reply, err
 	if c.TraceID == "" {
 		c.TraceID = sdk.NewTraceID()
 	}
+	return p.call(ctx, c, false)
+}
+func (p *Process) call(ctx context.Context, c sdk.Command, probe bool) (reply sdk.Reply, err error) {
 	start := time.Now()
 	verbose := p.TemporaryDebug != nil && p.TemporaryDebug()
 	if verbose || c.Action != "status" {
@@ -136,7 +139,7 @@ func (p *Process) Call(ctx context.Context, c sdk.Command) (reply sdk.Reply, err
 	}
 	ready := time.Now()
 	first := p.cmd == nil
-	if first && c.Action != "open" {
+	if first && !probe && c.Action != "open" {
 		return sdk.Reply{}, nil
 	}
 	if first {

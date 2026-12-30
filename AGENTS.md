@@ -4,10 +4,10 @@
 
 ## 项目概况
 
-Toolbox 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生桌面工具箱（无 webview、无前端框架），发布 macOS（Apple Silicon）与 Windows 两个平台。2.0 起启动器是主入口：应用只驻留托盘，快捷键唤起浮窗，应用、文件、内置命令都从这里执行，主窗口降级为「功能中心」设置界面。
+Toolbox 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生桌面工具箱（无 webview、无前端框架），发布 macOS（Apple Silicon）与 Windows 两个平台。2.0 起启动器是主入口：应用只驻留托盘，快捷键唤起浮窗，应用和内置命令都从这里执行，主窗口降级为「功能中心」设置界面。
 
-- **启动器**：按快捷键唤起搜索浮窗，按名称筛选已安装应用和常用目录中的文件，上下键切换、回车打开。
-- **内置命令**（`launcher_commands.go` 一张表驱动）：图片压缩（`tiny`）、重建索引、AI供应商、设置、检查更新、退出。
+- **启动器**：按快捷键唤起搜索浮窗，按名称筛选已安装应用，上下键切换、回车打开。
+- **内置命令**（`launcher_commands.go` 一张表驱动）：重建索引、AI供应商、设置、检查更新、退出。
 - **图片压缩**（`image_compress*.go`）：`tiny` 唤起独立可拖动窗口，批量本地压缩 PNG / JPEG / WebP，或走 TinyPNG 云；支持另存、确认后覆盖和 ZIP 打包。
 - **截图标注**（`plugins/screenshot` 插件提供，宿主只转发调用、不保留内置实现）：冻结整屏 → 框选 → 矩形/椭圆/直线/箭头/画笔/文字/马赛克标注 → 复制、保存 PNG 或贴图。只走独立快捷键 + 托盘入口，不是启动器命令。截图覆盖层、悬停选窗、标注和贴图窗口都在插件仓库的 `plugins/screenshot`。
 - **划词翻译**：在任意应用选中文本，按快捷键读取选区，并发请求百度、Google 和「AI 翻译」（从 AI供应商 里选择模型），在浮窗里并排对照。只走快捷键 + 托盘入口；功能中心另有「翻译剪贴板」按钮走 `translateText`，不读选区。
@@ -33,7 +33,7 @@ V3 宿主业务保留在根目录 `main` 包，`internal/plugin` 管理进程和
 # 开发
 # Windows 开发版统一用 MyGo 构建并启动，确保 EXE 内嵌任务栏图标，避免直接用 go build 启动。
 go tool mygo build -platform windows/amd64 -skip-installer
-Start-Process -FilePath '.\build\windows-amd64\Toolbox V3.exe' -ArgumentList '--dev'
+Start-Process -FilePath '.\build\windows-amd64\Toolbox V3.exe'
 go tool mygo dev                       # 开发模式，改 Go 代码后自动重建
 bash scripts/dev.sh                    # macOS：用固定签名身份跑 dev（先执行 scripts/macos-signing.sh）
 
@@ -63,7 +63,7 @@ scripts/release.sh --push              # 打 tag 并推送，触发 GitHub Actio
 
 入口 `main.go`：
 
-V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包标识为 `com.example.toolbox.v3`，热更新包再加 `.dev`。配置和日志按应用名隔离。编译期 `v3Development` 只决定开发构建身份：应用名、不装配更新器、不迁移 2.x 配置。运行期 `devMode = v3Development || devRequested(os.Args[1:], os.Getenv)`（见 `modules.go`）决定是否开启 `dev-plugins` 监听、本地插件页和空默认快捷键；`devRequested` 只认 `--dev`（`--` 之前）或 `TOOLBOX_DEV=1`，不得写入配置或提供界面开关，避免普通用户误开本地二进制加载。开发版不装配更新器，不允许发到正式通道。阶段 7 切回正式身份时须同步恢复更新、默认快捷键和发布检查。
+宿主通过编译标签 `toolboxdev` 选择独立身份 Toolbox V3 Dev，开发脚本自动设置，独立配置、空默认快捷键、不装配更新器。正式构建使用 Toolbox。插件调试与宿主构建身份独立。
 
 1. `newApp()` 创建全局状态，取得单实例锁；第二实例由 `OnSecondInstance` 唤起已有窗口。
 2. `SetLanguages("zh-Hans")`：项目没有 i18n 语言目录，不显式声明时 MyGo 自带的托盘/更新文案会回落英文。
@@ -96,13 +96,13 @@ V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包
 - 控件几何在输入回调里通过 `handle.Bounds(c)` 读，不要捕获元素再查询。
 - `ui.Cmd` 在 macOS 是 Command，在 Windows/Linux 等于 Ctrl；`hotkey.go` 里专门避免非 macOS 输出 `Cmd`，否则会被解析成 Win 键导致注册失败。
 
-主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 由 `visibleSections` 提供，包含功能中心、插件商店（本地调试时为本地插件）、自定义插件、内置命令、AI供应商、运行日志和设置；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
+主界面结构：侧栏（品牌 + 导航）+ 内容区。`section` 由 `visibleSections` 提供，包含功能中心、插件商店、插件开发、AI供应商、运行日志和设置；翻译、截图、启动器没有独立页面，配置都收在功能中心里。
 
-功能中心（`overviewSection`）依次展示标题、启动器快捷键与打开按钮（`launcherHero`）、首次引导（`welcomeCard`）、九张功能卡片（`homeFeaturesGroup`）和可折叠的内置命令（`homeCommandsSection`）。
+功能中心（`overviewSection`）依次展示标题、启动器快捷键与打开按钮（`launcherHero`）、首次引导（`welcomeCard`）、功能卡片（`homeFeaturesGroup`）。标题旁的感叹号按钮打开内置命令弹窗（`commandsModal`）。
 
-`homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、文件搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、翻译服务列表和「翻译剪贴板」；截图是快捷键和「立即截图」按钮，屏幕录制权限由截图插件自己检查和申请，宿主不再显示这一项权限条；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索、文件搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus` / `launcherFileStatus`）常显在描述下面一行小字。
+`homeFeaturesGroup` 默认一行三张卡片，内容宽度不足 720 时一行两张（`homeFeature` 描述符 + `homeFeatureCard`），顺序是划词翻译、截图标注、图片压缩、网页搜索、应用搜索、VS Code、Trae、Fork；末行空位用与卡片相同内边距和边框的 Box 占位。卡片不可点击展开：右侧开关负责启停，需要配置的项在开关前有一个齿轮按钮（`c.Key("home-gear-"+id)`，Label 为「某功能设置」），点齿轮打开 `featureModalView` 的弹框，内容由 `featureSettingsBody` 按 id 渲染（翻译是快捷键、目标语言、macOS 权限条、翻译服务列表和「翻译剪贴板」；截图是快捷键和「立即截图」按钮，屏幕录制权限由截图插件自己检查和申请，宿主不再显示这一项权限条；VS Code / Trae / Fork 是触发词 + 项目文件夹）。应用搜索没有配置项，也就没有齿轮，加载状态（`launcherAppStatus`）常显在描述下面一行小字。
 
-功能中心没有 AI 供应商和应用与更新卡片（入口分别是侧栏和设置页）。配置弹窗只剩启动器快捷键一种，由 `app.configModal`（空 | `launcher-hotkey`）驱动，`openConfigModal` 统一入口；功能设置弹框由 `app.featureModal`（空 | 功能 id）驱动，`openFeatureModal(id)` 是统一入口（翻译浮窗的「打开设置」走这里）。弹框都挂在根视图、内容区之外，并且**渲染顺序即层级**：`featureModalView` 必须排在 `providerModal` 前面，否则从翻译设置里打开的供应商编辑弹框会被压在下层点不到。
+功能中心没有 AI 供应商和应用与更新卡片（入口分别是侧栏和设置页）。顶部弹窗包括启动器快捷键和内置命令，由 `app.configModal`（空 | `launcher-hotkey` | `commands`）驱动，`openConfigModal` 统一入口；功能设置弹框由 `app.featureModal`（空 | 功能 id）驱动，`openFeatureModal(id)` 是统一入口（翻译浮窗的「打开设置」走这里）。弹框都挂在根视图、内容区之外，并且**渲染顺序即层级**：`featureModalView` 必须排在 `providerModal` 前面，否则从翻译设置里打开的供应商编辑弹框会被压在下层点不到。
 
 响应式规则：窗口宽 `<980` 视为紧凑（侧栏 188、内边距 24），内容宽度封顶 1120；设置弹框共用 `settingsHeader`，常规设置项用 `settingsRow` 左侧标签、右侧控件，长列表在弹框内滚动。主题在「设置 → 外观」切换，`Settings.LightTheme` 默认关闭。设置弹框继承当前窗口主题，组件统一使用 `theme.go` 的色板。截图蒙层保留独立深色主题。
 
@@ -156,14 +156,13 @@ V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包
 - 复用一个置顶浮窗（宽 640，高度 67–540 自适应）：空查询只显示搜索框，有结果时按行数增高，最多 8 行；`desiredHeight` 与 `view` 必须同步改，否则结果行会被裁掉。高度调整走 `fitHeight` 的「立即 / 合并」两路（`planHeight` 决策）：窗口不可见、首次应用、空查询↔展开结果区切换立即生效，输入过程中行数变化合并到停顿 120ms 之后，且 `SetBounds` 只能在 `win.Update` 里执行——在帧构建路径里同步改尺寸会让本帧画出的旧高度位图被 CA 拉伸一帧，看起来就是整窗闪一下。`show` 重置查询、聚焦无边框的 `TextInputBase`；`OnTextKey` 处理 `↑/↓/Enter/Esc`。`ui.TextKey` 只在回调期间有效，**不能保存**。焦点离开输入框后，根视图用 `c.Shortcut(0, ui.KeyEscape)` 兜底关闭。
 - 失焦自动隐藏；刚 `Show` 的 150ms 内忽略失焦；因失焦隐藏后的 250ms 内吞掉一次 toggle，避免快捷键先触发失焦、回调又把窗口弹回来。
 - Windows 11 会给 `Panel` 圆角窗口描一圈 DWM 边框；UI 若再画 `Border` 就会看到两条平行边框。`hideNativeWindowBorder`（`launcher_border_windows.go`）用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` 去掉原生描边，创建窗口和 `Show` 后各调用一次。翻译浮窗使用同一处理。
-- 应用列表由 `Shell.InstalledApps()` 在后台 goroutine 枚举；应用目录事件合并 1 秒后单独刷新应用列表，距上次成功枚举满 10 分钟后唤起时复查。自动刷新不递增 `gen`。文件索引在首次唤起时后台构建。两者都通过 `win.Update` 回主线程，并用 `gen` 丢弃重建前的旧结果。
-- 文件索引（`launcher_index.go`）只扫桌面、下载、文档（深度 4）和主目录浅层（深度 1），跳过隐藏项、系统/缓存/构建目录、`.app` 等包目录和临时文件；符号链接不跟随。总计上限 5000 条、单根 2500 条。
+- 应用列表由 `Shell.InstalledApps()` 在后台 goroutine 枚举；应用目录事件合并 1 秒后单独刷新应用列表，距上次成功枚举满 10 分钟后唤起时复查。自动刷新不递增 `gen`。通过 `win.Update` 回主线程，并用 `gen` 丢弃重建前的旧结果。
 - 真实应用图标通过 `Shell.FileIcon` 加载；它内部会切主线程，所以只能在事件路径（`prefetchIcons`）按当前结果最多 8 个、并发 3 加载。`view()` 只查缓存，绝不能在渲染路径调用 `FileIcon`。
 - 搜索评分在 `launcher_search.go`：多词 AND，前缀 > 词首 > 子串；空查询只列应用。搜索源只在功能中心的启动项卡片切换，切换后立即 `persist()`，并通过 `sourcesChanged()` 同步已打开的浮窗。
 - **网页搜索**（`websearch.go`）：安装后在商店或功能中心启用，默认关闭。可添加多个搜索引擎，每个配置名称、触发词和含 `%s` 占位符的地址模板；卡片提供百度、Google、Bing 预设和自定义入口。
   - 输入「触发词 + 空格 + 关键词」后结果行是「用某引擎搜索 xxx」，回车用系统默认浏览器打开（macOS `open`、Windows `rundll32`、其他 `xdg-open`）。关键词用 `url.QueryEscape` 编码后填进模板。
   - 触发词必须全局唯一：不能与内置命令、VS Code / Trae / Fork 触发词或另一个搜索引擎重名，冲突时回退并 toast。
-  - 只有触发词非空且地址包含 `%s` 的引擎才参与匹配，避免打开没有关键词的地址。
+  - 触发词留空时按搜索引擎名称匹配，只有名称或触发词非空且地址包含 `%s` 的引擎才参与匹配，避免打开没有关键词的地址。
 - **VS Code / Trae 快速打开**（`vscode.go`、`trae.go` / `launcher_projects.go`）：安装后在商店或功能中心启用，默认关闭。配置项是触发词（默认 `code` / `trae`）和多个项目文件夹（原生目录多选）。Trae 与 VSCode 同构，探测和启动逻辑各自独立但结构保持一致。
   - 输入「命令 + 空格」进入项目模式；命令部分可以只输入触发词前缀（至少 2 个字符），命中后提示行回车会补全成完整触发词。`projectQuery` 不能先 `TrimSpace`，否则触发空格会被吃掉。只扫描每个配置文件夹的下一级子目录，不递归，跳过隐藏项和符号链接，最多 2000 条。
   - 命令探测在后台串行执行（`vscodeProbeMu` / `traeProbeMu`）：先 `exec.LookPath`，找不到再查平台常见安装位置；找到但不在 PATH 时，在 `~/.toolbox/bin`（Windows）或 `~/.local/bin`（Unix）创建仅供启动器使用的 shim/symlink。**不修改系统 PATH**，也不会自动安装编辑器本体。Trae 的 macOS 路径是 `Trae.app/Contents/Resources/app/bin/trae`。
@@ -175,9 +174,9 @@ V3 开发期间，先设置应用名称 `Toolbox V3 Dev`，再申请锁。打包
 - 权限只在清单声明：`sdk/permissions.json` 的 34 项，配置型插件不能声明。宿主不校验签名，使用字典内权限不需要宿主改代码，但不得放宽或接受未知权限。
 - 宿主没有系统级沙箱，插件是独立进程但以当前用户身份运行。宿主不做插件签名校验（个人自用，只从官方索引和官方 Release 地址下载），权限的约束力只来自安装前展示和打包检查，文档和界面里不得把它描述成系统级隔离。
 - `internal/plugin/process.go` 的 `allowEnv` 是插件进程唯一的环境来源，不要为了调试把宿主环境整体透传；插件不能依赖宿主进程的代理或令牌变量。
-- 第三方插件仅允许用户通过「自定义插件」手动导入，不接入官方商店。`internal/store` 的 `Verify` 只校验清单、版本、宿主版本、平台和包完整性，不是来源证明，不要把它当成安全校验。
+- 第三方插件仅允许用户通过「插件商店 → 安装本地插件」手动导入，不写入官方索引。`internal/store` 的 `Verify` 只校验清单、版本、宿主版本、平台和包完整性，不是来源证明，不要把它当成安全校验。
 - 正式 `store/index.json` 由插件仓库本地发布脚本或手动工作流通过 `scripts/release_index.py` 合并写入，不要手工覆盖已发布版本。
-- 插件改动同步记录在插件仓库 `plugins/<id>/CHANGELOG.md` 的 `## [Unreleased]` 下，共用 SDK、打包与发布工具变更写入插件仓库根日志。发布时自动归档版本和日期，GitHub Release 与商店共享本版说明。商店只在更新弹窗读取索引字段 `releaseNotes`，兼容无此字段的旧索引，不要写入 SDK 清单。
+- 插件改动同步记录在插件仓库 `plugins/<id>/CHANGELOG.md` 的 `## [Unreleased]` 下，共用 SDK、打包与发布工具变更写入插件仓库根日志。发布时自动归档版本和日期，GitHub Release 与商店共享本版说明。详情弹窗按需读取官方 `store/details/<id>.json`，旧版回退使用索引字段 `releaseNotes`，兼容无此字段的旧索引，不要写入 SDK 清单。
 - SDK 文档在 `sdk/README.md`，打包检查在插件仓库 `scripts/check_permissions.py`。调整权限字典时同步修改两处和插件仓库阶段 8 的表格。
 
 ### 阶段 7 升级边界
@@ -200,24 +199,31 @@ V3 以本节为准。宿主在 `native_tools.go` 转发调用。三个保留 ID 
 - 配置插件使用 `type: search` 或 `type: project`，只分发 manifest.json，不执行清单内容。只有已安装且已启用的源才参与匹配和探测。配置继续使用现有 Settings，卸载不能清除用户的目录、搜索引擎、开关和自定义触发词。
 - 变更来源后刷新启动器、失效项目扫描和异步命令探测。Fork 限 Git 仓库，VS Code 与 Trae 允许普通项目。宿主的三个系统适配器仍负责各平台 CLI 路径、快捷命令及启动逻辑。
 
-### 自定义插件
+### 本地插件与插件开发
 
-- 侧栏 `custom` 对所有用户可见。自定义插件与官方商店、开发模式本地商店和目录监听独立。使用数据目录 `custom-plugins` 和独立的安装记录，不参与官方更新或旧版迁移。
+商店的「本地插件」是 ZIP 安装来源筛选，计入全部和已安装，不参与官方分类、更新或 SDK 分类字典。插件开发页只管理源码项目和指南。
+
+- 自定义 ZIP 使用独立的 custom-plugins 安装记录，不参与官方更新或旧版迁移。
 - 单平台原生 ZIP 遵循 `sdk.PackageManifest`，原始 ID 保留在清单中，宿主注册时加 `custom-` 前缀。优先保留已有来源的标识，禁止通过自定义插件调用官方专用分发。
 - `internal/store/custom.go` 仅提交已检查的本地副本，替换前检查任务状态，通过 active.json 切换。首次安装默认启用，导入与恢复不执行程序。升级、重装、降级后保留配置，启动失败由用户重新导入旧包。
 - 变更规范时同步 `sdk/README.md`、`custom_guide.go` 和插件仓库 SDK 副本及示例。官方安装限制不变。
 
-### V3 本地插件
+### 3.2 触发词与详情
 
-- 仅开发模式（开发版，或 `--dev`/`TOOLBOX_DEV=1` 启动的正式版）监听用户数据目录下的 `dev-plugins`。只放自己信任的本地构建，当前没有原生进程沙箱。临时清单 `<id>.dev.json` 优先于 `<id>.json`。`<id>.disabled` 仅停用本地安装版。
+- `PluginKeywords` 缺省沿用默认值，显式空串表示用户清除，名称搜索与快捷键继续生效。原生和项目插件的输入草稿在回车、失焦或关闭时提交。专用工具的非空值仍存于原配置字段。
+- 商店卡片直接展示详情和卸载按钮。官方详情按版本缓存，独立开发构建可预览同级插件仓库生成的详情。ZIP 详情只读本地信息，禁止按同名官方插件请求详情。
+
+### 3.2 项目调试
+
+- Toolbox 3.2 起，在「插件开发 → 添加项目」选择包含 `manifest.json` 的项目根目录。原生项目需安装 Go 并备好模块依赖。确认信任后，保存源码会自动编译，窗口和任务结束后生效。停止调试恢复安装版，重启需再次确认。移除项目只解除关联。仅加载可信源码，插件以当前用户权限运行。 调试截图可选择 `plugins/screenshot` 并勾选「调试官方插件」，沿用原快捷键、托盘和设置。关闭全部贴图后再验证新版本。普通项目保留 `custom-` 前缀，ZIP 安装流程不变。
 - `plugins.go` 在主线程更新命令表。功能中心、触发词、名称别名、图标及启动器提示统一来自插件清单。文件对比只在插件仓库维护，禁止在宿主保留专用入口。选区数量由 selectionCount 声明。
 - 进程通过管道握手并串行交换 JSON，标准错误用于日志。插件仓库的本地开发流程见其 README。修改协议后分别验证宿主、SDK 和插件。
 
-插件商店与本地插件各由 `store.go` 的 `storeView` 管理：`app.storePage` 是线上商店（数据目录 `store/`，`Manager.Local=false`，开发版也允许联网下载），`app.localStorePage` 是开发模式侧栏的「本地插件」（section id `local-store`，数据目录 `local-store/`，`Manager.Local=true` 只读本机插件包，刷新只重读磁盘 `index.json`）。两者索引、安装目录和已安装状态互不共享；`storeItems(view)` 只返回该视图的 catalog 与 installed，不混入其他来源。`cmd/store-preview` 只把本机候选包及其索引复制进本地 `local-store/`（`-app` 可指定宿主目录，默认优先开发版）。开发模式「设置 → 应用行为」卡片有「本地调试」开关（`Settings.LocalDebug`，`app.setLocalDebug`，仅 `devMode` 显示）：开启后 `visibleSections()` 只给「本地插件」入口、启动 `dev-plugins` 监听（`startDevWatch`）并加载 `local-store/` 安装；关闭后只给「插件商店」入口，`stopDevWatch()` 停止监听并清空 `devManifests`，清空 `localStorePage.installed` 并 `syncPlugins()`，本地安装与热重载插件都不参与合并。`syncPlugins()` 只在 `devMode && Settings.LocalDebug` 时读取 `devManifests` 与 `localStorePage`。开发模式本地页顶部只读展示 `dev-plugins` 热重载中的插件（`app.devManifests`），不提供安装/卸载按钮。`syncPlugins()` 合并优先级为 `dev-plugins` > `local-store` 已安装 > `store` 已安装，同 ID 只注册一份，卸载本地后自动回落线上；`dev-plugins` 进程为 `TOOLBOX_PLUGIN_MODE=dev`，`local-store` 与 `store` 安装为 store 模式。全局操作锁 `app.storeBusy`（插件 ID 或 `upgradeBusy`）同时作用于两个页面、`openPlugin` 和 `native_tools.go`，锁定时禁用安装/卸载/刷新/重试按钮；`resumeUpgrade` 与 `PendingPlugins` 只操作线上 manager。安装前由 `internal/store` 校验清单、平台、兼容性和完整性（不做签名校验）；商店版按 `installed/<id>/<version>` 隔离，`active.json` 原子切换；网络索引从官方 GitHub 仓库拉取，不做签名校验。商店卡片只负责安装、更新、卸载，不显示启用开关，筛选为全部/分类/已安装，与功能中心共享 SDK 分类及顺序，空分类隐藏。插件启用在功能中心每一行用 `featureSwitch` 控制：`translate`、`screenshot`、`image-compress`、`vscode`、`trae`、`fork`、`web-search` 走各自 Settings 字段（`pluginSwitch`），其余插件读写 `Settings.PluginEnabled`（`pluginEnabled`/`setPluginEnabled`，缺省启用、停用时记录 false）；停用的插件命令在 `builtinCommand.enabled`、`matchBuiltinCommand`、`lookupBuiltinCommand` 和启动器提示里被跳过。插件自带的触发词和快捷键可在功能中心齿轮弹框里修改：通用插件行（`plugin-<id>`）的弹框由 `pluginSettingsBody` 渲染触发词（`Settings.PluginKeywords`）与快捷键，`translate`/`screenshot`/`image-compress` 以及 `web-search`/`vscode`/`trae`/`fork` 弹框也都提供快捷键录制；覆盖值经 `setPluginKeyword` 写入后 `syncPlugins()` 重建命令表，`setHotkey`/`pluginHotkey` 读写 `PluginHotkeys`（空字符串表示清除清单自带的默认快捷键），清单可选字段 `hotkey` 作为默认全局快捷键。`registerHotkeys()` 为每个已启用插件注册 `plugin-<id>` 槽位并用 `triggerPlugin` 触发，`findHotkeyConflict` 覆盖所有插件槽位。
+配置 v18 → v19 先备份，移除 LocalDebug，不再响应 --dev 或 TOOLBOX_DEV，不扫描 dev-plugins 或 local-store。projects.json 仅保存关联，不能持久化运行授权。debug_projects.go 管理会话，internal/plugin/dev.go 负责构建和监听。禁止自动重放业务请求。官方商店保持可用，同一目标调试时禁止变更安装。cmd/store-preview 在临时目录验包。商店卡片只负责安装、更新、卸载，不显示启用开关，筛选为全部/分类/已安装，与功能中心共享 SDK 分类及顺序，空分类隐藏。插件启用在功能中心每一行用 `featureSwitch` 控制：`translate`、`screenshot`、`image-compress`、`vscode`、`trae`、`fork`、`web-search` 走各自 Settings 字段（`pluginSwitch`），其余插件读写 `Settings.PluginEnabled`（`pluginEnabled`/`setPluginEnabled`，缺省启用、停用时记录 false）；停用的插件命令在 `builtinCommand.enabled`、`matchBuiltinCommand`、`lookupBuiltinCommand` 和启动器提示里被跳过。插件自带的触发词和快捷键可在功能中心齿轮弹框里修改：通用插件行（`plugin-<id>`）的弹框由 `pluginSettingsBody` 渲染触发词（`Settings.PluginKeywords`）与快捷键，`translate`/`screenshot`/`image-compress` 以及 `web-search`/`vscode`/`trae`/`fork` 弹框也都提供快捷键录制；覆盖值经 `setPluginKeyword` 写入后 `syncPlugins()` 重建命令表，`setHotkey`/`pluginHotkey` 读写 `PluginHotkeys`（空字符串表示清除清单自带的默认快捷键），清单可选字段 `hotkey` 作为默认全局快捷键。`registerHotkeys()` 为每个已启用插件注册 `plugin-<id>` 槽位并用 `triggerPlugin` 触发，`findHotkeyConflict` 覆盖所有插件槽位。
 
 ### 内置命令（`launcher_commands.go`）
 
-- `builtinCommandTable()` 是唯一声明处，搜索匹配（`matchBuiltinCommand`）、结果行渲染、`activate` 分发、功能中心的内置命令折叠小节都只读这张表，新增命令不要再加第六处 switch。
+- `builtinCommandTable()` 是唯一声明处，搜索匹配（`matchBuiltinCommand`）、结果行渲染、`activate` 分发、功能中心的内置命令弹窗都只读这张表，新增命令不要再加第六处 switch。
 - 截图、翻译不是内置命令，只走快捷键/托盘；功能模块的开关也不再影响命令匹配。
 - `Run` 返回 error 时写入 `s.notice`。
 - `enabled(a)` 是命令可用性的纯函数，结果生成、执行兜底和功能中心命令说明共用；图片压缩开关关闭时隐藏并停用 `tiny`，不能用旧的选中结果绕过。
@@ -285,7 +291,6 @@ V3 以本节为准。宿主在 `native_tools.go` 转发调用。三个保留 ID 
 - macOS 15 对直接抓屏有约 30 天一次的「Allow For One Month」确认，与签名无关。
 - 自签名证书不能公证，新机器首次打开需在「隐私与安全性」里选择「仍要打开」；证书 2036-11-06 到期。
 - 原生 UI 没有内容自适应高度，翻译浮窗高度是估算值（`fitHeight`），改布局时要同步调整估算。启动器浮窗按 `launcherHeaderHeight` / `launcherRowHeight` 等常量估算高度（67–540），改行内边距或字号时要同步调整这些常量；结果区仍用 `Scroll` 兜底。
-- 快速启动的文件索引只覆盖桌面、下载、文档和主目录浅层，不做全盘搜索、全文搜索或实时监听；索引在首次唤起时建立，应用运行期间不会自动重建（可在「启动器」页或输入 `reindex` 手动重建）。
 - 启动器内截图已随内置命令一起移除，截图只走快捷键/托盘，不再需要等待浮窗撤帧。
 - VS Code / Trae 快速打开只扫描每个项目根目录的下一级子目录，不递归，也不按 `.git`/`package.json` 判断是否为项目。自动配置的快捷命令位于用户目录（`~/.toolbox/bin` 或 `~/.local/bin`），仅供启动器使用，不改系统 PATH；不会自动安装编辑器本体。
 - macOS 的桌面/文档/下载受 TCC 文件访问限制时，索引会跳过无权限目录；浮窗底部和功能中心的启动项卡片会显示提示。

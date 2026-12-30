@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"maps"
+
 	"slices"
 	"strings"
 	"time"
@@ -15,12 +15,12 @@ import (
 )
 
 type customPage struct {
-	manager     store.Manager
-	items       map[string]store.Custom
-	failures    map[string]string
-	guideDetail string
-	message     string
-	confirm     *customRequest
+	manager                 store.Manager
+	items                   map[string]store.Custom
+	failures                map[string]string
+	guideDetail             string
+	message, projectMessage string
+	confirm                 *customRequest
 }
 
 type customRequest struct {
@@ -42,7 +42,7 @@ func (a *app) pickCustom() {
 	a.custom.message = ""
 	manager := a.custom.manager
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "导入自定义插件", ButtonLabel: "导入", Filters: []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}}})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "安装本地插件", ButtonLabel: "选择", Filters: []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}}})
 		var item store.Custom
 		if err == nil && len(paths) > 0 {
 			item, err = manager.PrepareCustom(paths[0])
@@ -116,6 +116,8 @@ func (a *app) changeCustom(req customRequest) {
 				delete(a.custom.items, id)
 			} else {
 				a.custom.items[id] = next
+				a.storePage.query = ""
+				a.storePage.filter = localFilter
 				if req.keyword != pluginKeywordFor(a.settings, item.Runtime()) {
 					if a.settings.PluginKeywords == nil {
 						a.settings.PluginKeywords = map[string]string{}
@@ -137,6 +139,10 @@ func (a *app) changeCustom(req customRequest) {
 }
 
 func (a *app) customModal(c *ui.Context) {
+	if a.projectPrompt != nil {
+		a.projectModal(c, a.projectPrompt)
+		return
+	}
 	if a.custom.guideDetail != "" {
 		a.guideModal(c)
 		return
@@ -214,6 +220,9 @@ func (a *app) customModal(c *ui.Context) {
 					reason = "请等待插件调用完成"
 				}
 			}
+			if a.debugging(id) {
+				reason = "请先停止项目调试"
+			}
 			if reason != "" {
 				ui.Text(c, reason).FontSize(12).TextColor(colDanger)
 			}
@@ -246,57 +255,52 @@ func (a *app) customModal(c *ui.Context) {
 }
 
 func (a *app) customSection(c *ui.Context) {
-	page := &a.custom
 	busy := a.storeBusy != "" || !a.storePage.ready
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, "自定义插件").FontSize(25).Bold()
+	ui.Row(c).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "插件开发").FontSize(25).Bold()
 		ui.Spacer(c)
-		if a.storeBusy != "" {
-			ui.Spinner(c)
-		}
-		if primaryBtn(c, "导入 ZIP").Disabled(busy).Clicked() {
-			a.pickCustom()
+		if primaryBtn(c, "添加项目").Tooltip("选择插件源码目录，自动编译并热重载").Disabled(busy).Clicked() {
+			a.pickProject("", false)
 		}
 	})
-	if page.message != "" {
-		ui.Text(c, page.message).FontSize(13).TextColor(colDanger)
+	if msg := a.custom.projectMessage; msg != "" {
+		ui.Text(c, msg).FontSize(13).TextColor(colDanger)
 	}
-	if len(page.items) == 0 {
-		ui.Column(c).Gap(8).Padding(32).AlignItems(ui.Center).Background(colCard).Radius(16).Border(1, colLine).Children(func() {
-			ui.Icon(c, icon("folder")).FontSize(30).TextColor(colAccentStr)
-			ui.Text(c, "尚未安装自定义插件").FontSize(16).Bold()
-			ui.Text(c, "导入适用于当前平台的 ZIP，或查看开发指南创建第一个插件。").TextColor(colTextSoft).FontSize(13)
-		})
-	}
-	for _, id := range slices.Sorted(maps.Keys(page.items)) {
-		p := page.items[id]
-		ui.Row(c.Key("custom-row-"+id)).AlignItems(ui.Center).Gap(16).Padding(16).Background(colCard).Radius(16).Border(1, colLine).Children(func() {
-			ui.Icon(c, icon("code")).FontSize(22).TextColor(colAccentStr)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, p.Name).Bold().FontSize(16).MaxLines(1).MinWidth(0)
-					pill(c, "v"+p.Version, colBgSoft, colTextSoft)
-				})
-				meta := p.ID
-				if p.Author != "" {
-					meta = p.Author + "  ·  " + meta
-				}
-				ui.Text(c, meta).FontSize(12).TextColor(colTextMuted).MaxLines(1)
-				if p.Description != "" {
-					ui.Text(c, p.Description).FontSize(13).TextColor(colTextSoft).MaxLines(3)
-				}
-				if !a.isCustom(id) {
-					ui.Text(c, "标识或触发词冲突，请重新导入并调整。").FontSize(12).TextColor(colDanger)
-				} else if msg := page.failures[id]; msg != "" {
-					ui.Text(c, "调用失败："+msg).FontSize(12).TextColor(colDanger).MaxLines(3)
-				} else if _, conflict := a.findHotkeyConflict("plugin-" + id); conflict {
-					ui.Text(c, "快捷键冲突，请在功能中心修改。").FontSize(12).TextColor(colDanger)
-				}
-			})
-			if secondaryBtn(c, "卸载").Label("卸载" + p.Name).Disabled(busy).Clicked() {
-				page.confirm = &customRequest{item: p, remove: true}
-			}
-		})
-	}
+	a.projectRows(c, busy)
 	a.customGuide(c)
+}
+
+func (a *app) localPluginCard(c *ui.Context, id string) {
+	page := &a.custom
+	p := page.items[id]
+	ui.Row(c.Key("custom-row-"+id)).Height(80).AlignItems(ui.Center).Gap(10).Padding(0, 14).Background(colCard).Radius(12).Border(1, colLine).Children(func() {
+		iconTile(c, "folder", 32, 8, colAccentSoft, colAccentStr)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, p.Name).Bold().FontSize(15).MaxLines(1).MinWidth(0).Tooltip(p.Name)
+				pill(c, "本地", colAccentSoft, colAccentStr)
+				pill(c, "v"+p.Version, colBgSoft, colTextSoft)
+			})
+			desc := p.Description
+			if desc == "" {
+				desc = p.ID
+			}
+			if a.debugging(id) {
+				desc = "请先停止调试再卸载"
+			} else if !a.isCustom(id) {
+				desc = "标识或触发词冲突，请重新安装并调整。"
+			} else if msg := page.failures[id]; msg != "" {
+				desc = "调用失败：" + msg
+			} else if _, conflict := a.findHotkeyConflict("plugin-" + id); conflict {
+				desc = "快捷键冲突，请在功能中心修改。"
+			}
+			ui.Text(c, desc).FontSize(12).TextColor(colTextMuted).MaxLines(1).Tooltip(desc + " · " + p.ID + " " + p.Author)
+		})
+		if ghostBtn(c, "详情").Label("详情" + p.Name).Clicked() {
+			a.openDetails(store.Plugin{Manifest: p.Manifest, Version: p.Version, MinHost: p.MinHost}, p.Version, true)
+		}
+		if ghostBtn(c, "卸载").TextColor(colDanger).Label("卸载" + p.Name).Disabled(a.storeBusy != "" || a.debugging(id)).Clicked() {
+			page.confirm = &customRequest{item: p, remove: true}
+		}
+	})
 }

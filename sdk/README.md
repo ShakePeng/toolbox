@@ -4,7 +4,7 @@
 
 ## 使用 AI 开发
 
-在 Toolbox 的「自定义插件」页面点击「复制 AI 提示词」，粘贴到编程助手并补充需求。也可在安装 SDK 后执行 `go list -m -f '{{.Dir}}' github.com/ShakePeng/toolbox/sdk`，让助手读取输出目录下的 [AGENTS.md](AGENTS.md)。仅安装依赖不会自动加载这份指南。
+在 Toolbox 的「插件开发」页面点击「复制 AI 提示词」，粘贴到编程助手并补充需求。也可在安装 SDK 后执行 `go list -m -f '{{.Dir}}' github.com/ShakePeng/toolbox/sdk`，让助手读取输出目录下的 [AGENTS.md](AGENTS.md)。仅安装依赖不会自动加载这份指南。
 
 ## 自定义插件 ZIP
 
@@ -73,7 +73,7 @@ go build -ldflags="-H windowsgui" -o demo.exe .
 Compress-Archive -Path manifest.json,demo.exe -DestinationPath demo.zip -Force
 ```
 
-打开「自定义插件」导入 demo.zip，在启动器运行 demo，检查运行日志中的 custom-demo。宿主只在用户调用时启动程序。升级、同版重装和降级均需手动导入。安装后运行失败时可重新导入旧 ZIP。
+打开「插件商店 → 安装本地插件」导入 demo.zip，在启动器运行 demo，检查运行日志中的 custom-demo。宿主只在用户调用时启动程序。升级、同版重装和降级均需手动导入。安装后运行失败时可重新导入旧 ZIP。
 
 包最多 128 MiB，解压总量不超过 512 MiB，最多 4096 项，清单最多 256 KiB。使用包内相对路径和正斜杠，禁止链接、重复路径和越界访问。宿主检查入口平台、协议版本和权限声明，不验证作者身份，不提供系统级沙箱。安装前请确认来源可信。
 
@@ -143,15 +143,15 @@ type Reply struct {
 
 ## 模板与开发
 
-最小可运行插件见插件仓库的 `plugins/example`：它只实现 `open`、`theme`、`status` 三个命令，展示标题、窗口、主题同步和回复字段的用法。用仓库随附的开发工具生成和运行插件：
+最小可运行插件见插件仓库的 `plugins/example`：它只实现 `open`、`theme`、`status` 三个命令，展示标题、窗口、主题同步和回复字段的用法。用仓库随附的开发工具生成插件：
 
 ```bash
 go install github.com/ShakePeng/toolbox-plugins/cmd/toolbox-plugin@latest
 toolbox-plugin init -name "我的插件" my-plugin
 cd my-plugin
-toolbox-plugin run
+go mod tidy
 ```
 
-工具会把构建结果写入宿主的 `dev-plugins/` 并监听源码改动热重载；开发版 `Toolbox V3 Dev` 默认开启开发模式，正式版 `Toolbox` 需以 `--dev`（或 `TOOLBOX_DEV=1`）启动。在插件仓库根目录也可以直接 `go run ./cmd/toolbox-plugin run example`。
+Toolbox 3.2 起，在「插件开发 → 添加项目」选择包含 `manifest.json` 的项目根目录。原生项目需安装 Go 并备好模块依赖。确认信任后，保存源码会自动编译，窗口和任务结束后生效。停止调试恢复安装版，重启需再次确认。移除项目只解除关联。仅加载可信源码，插件以当前用户权限运行。
 
-完整步骤、打包和审核说明见插件仓库 `README.md` 的「阶段 8 · 插件开发者指南」。
+完整步骤见插件仓库 README。

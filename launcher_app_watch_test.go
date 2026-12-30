@@ -54,9 +54,9 @@ func TestApplicationDirectoryChanges(t *testing.T) {
 	wait()
 }
 
-func TestApplicationRefreshKeepsFileIndex(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
-	files, gen := s.files, s.gen
+func TestApplicationRefreshKeepsGeneration(t *testing.T) {
+	s, _ := newTestLauncherSession()
+	gen := s.gen
 	s.query = "code"
 	s.rebuildResults()
 	first, second := s.results[0].path, s.results[1].path
@@ -78,7 +78,7 @@ func TestApplicationRefreshKeepsFileIndex(t *testing.T) {
 	if len(s.results) != 2 || s.results[s.selected].path != second || s.query != "code" {
 		t.Fatal("重新安装后未保留选中项和查询")
 	}
-	if s.files != files || s.gen != gen || !files.built {
-		t.Fatal("应用刷新不应触发文件重建")
+	if s.gen != gen {
+		t.Fatal("应用刷新不应重置缓存代次")
 	}
 }

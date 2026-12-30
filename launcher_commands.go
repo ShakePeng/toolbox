@@ -42,7 +42,7 @@ func builtinCommandTable() []builtinCommand {
 	return []builtinCommand{
 		{
 			ID: cmdReindex, Names: []string{"reindex", "重建索引"},
-			Title: "重建索引", Desc: "重新枚举已安装应用并重建文件索引", Icon: "refresh",
+			Title: "重建索引", Desc: "刷新已安装应用列表", Icon: "refresh",
 			Keywords: []string{"index", "索引", "刷新"},
 			KeepOpen: true,
 			Run: func(s *launcherSession, arg string) error {

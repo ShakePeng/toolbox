@@ -35,6 +35,9 @@ func (a *app) forkCommand() string {
 	}
 	// 配置被手工改成内置命令时退回默认值，否则「命令 + 空格」永远进不了
 	// 项目模式。
+	if kw, ok := a.settings.PluginKeywords["fork"]; ok && kw == "" {
+		return ""
+	}
 	cmd := strings.TrimSpace(a.settings.LauncherForkCommand)
 	if cmd == "" || a.isBuiltinCommand(cmd) {
 		return "fork"

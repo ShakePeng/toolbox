@@ -8,6 +8,9 @@ func (a *app) imageCompressCommand() string {
 	if a == nil {
 		return "tiny"
 	}
+	if kw, ok := a.settings.PluginKeywords["image-compress"]; ok && kw == "" {
+		return ""
+	}
 	cmd := strings.TrimSpace(a.settings.ImageCompress.Command)
 	if cmd == "" || a.isBuiltinCommand(cmd) {
 		return "tiny"

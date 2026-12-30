@@ -18,9 +18,9 @@ func legacyTools() []string {
 	return []string{"web-search", "vscode", "trae", "fork", "file-diff", "ai-chat", "image-compress", "translate", "screenshot"}
 }
 
-func backupLegacy(path string, data []byte) error {
+func backupConfig(path string, data []byte, pattern string) error {
 	// 备份可能含明文凭据。独占创建，保留之前的备份和原始 JSON 字节。
-	f, err := os.CreateTemp(filepath.Dir(path), "config.v2-*.bak")
+	f, err := os.CreateTemp(filepath.Dir(path), pattern)
 	if err != nil {
 		return err
 	}

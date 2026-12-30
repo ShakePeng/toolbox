@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ShakePeng/toolbox/sdk"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestDevPluginCommands(t *testing.T) {
@@ -190,10 +191,8 @@ func TestPluginEnabledToggle(t *testing.T) {
 
 // 插件自带的触发词和快捷键可在功能中心修改，并持久化到宿主配置。
 func TestPluginKeywordAndHotkey(t *testing.T) {
-	enableTestDevMode(t)
 	a := newTestApp()
 	a.configPath = filepath.Join(t.TempDir(), "config.json")
-	a.settings.LocalDebug = true
 	a.storePage.ctx = t.Context()
 	a.devManifests = append(sourceManifests(),
 		sdk.Manifest{ID: "ai-chat", Name: "AI 快问", Keyword: "chat", AcceptsText: true},
@@ -230,8 +229,17 @@ func TestPluginKeywordAndHotkey(t *testing.T) {
 	if err != nil || cfg.Settings.PluginKeywords["file-diff"] != "zdiff" {
 		t.Fatalf("触发词覆盖未保存：%v %+v", err, cfg.Settings.PluginKeywords)
 	}
-	if !a.setPluginKeyword("file-diff", "") || a.pluginKeyword("file-diff") != "diff" {
-		t.Fatal("清空触发词应恢复清单默认值")
+	if !a.setPluginKeyword("file-diff", "") || a.pluginKeyword("file-diff") != "" {
+		t.Fatal("清空后不应回退")
+	}
+	if _, _, ok := a.matchBuiltinCommand("文件对比"); !ok {
+		t.Fatal("清空后仍可按名称搜索")
+	}
+	if _, _, ok := a.matchBuiltinCommand("zdiff"); ok {
+		t.Fatal("已清空的触发词仍生效")
+	}
+	if !a.setPluginKeyword("file-diff", "diff") {
+		t.Fatal("恢复失败")
 	}
 	if _, ok := a.settings.PluginKeywords["file-diff"]; ok {
 		t.Fatal("恢复默认后不应保留覆盖记录")
@@ -254,5 +262,92 @@ func TestPluginKeywordAndHotkey(t *testing.T) {
 	a.setHotkey("plugin-file-diff", "")
 	if a.pluginHotkey("file-diff") != "" {
 		t.Fatal("清除快捷键应覆盖清单默认值")
+	}
+}
+
+func TestClearKeywords(t *testing.T) {
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	a.storePage.ctx = t.Context()
+	a.devManifests = append(sourceManifests(), sdk.Manifest{ID: "file-diff", Name: "文件对比", Keyword: "diff"}, sdk.Manifest{ID: "custom-test", Name: "本地示例", Keyword: "test"})
+	a.syncPlugins()
+	a.settings.LauncherVSCodeEnabled = true
+	a.settings.LauncherTraeEnabled = true
+	a.settings.LauncherForkEnabled = true
+	for _, id := range []string{"vscode", "trae", "fork", "image-compress", "custom-test", "file-diff"} {
+		if !a.setPluginKeyword(id, "") || a.pluginKeyword(id) != "" {
+			t.Fatalf("未清空 %s", id)
+		}
+	}
+	cfg, err := loadConfig(a.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.settings = cfg.Settings
+	if len(a.launcherHints().triggers) != 0 {
+		t.Fatal(a.launcherHints().triggers)
+	}
+	for _, q := range []string{"文件对比", "本地示例", "图片压缩", "VS Code 快速打开", "Trae", "Fork"} {
+		s := &launcherSession{app: a, query: q}
+		if len(s.launcherActions()) == 0 {
+			t.Fatal("名称无法匹配", q)
+		}
+	}
+	if !a.setPluginKeyword("custom-test", "tiny") {
+		t.Fatal("清除后应释放触发词")
+	}
+	if a.setPluginKeyword("image-compress", "tiny") {
+		t.Fatal("不应覆盖新占用")
+	}
+}
+func TestKeywordEdit(t *testing.T) {
+	a := newTestApp()
+	a.configPath = filepath.Join(t.TempDir(), "config.json")
+	a.storePage.ctx = t.Context()
+	a.devManifests = []sdk.Manifest{{ID: "file-diff", Name: "文件对比", Keyword: "diff"}}
+	a.syncPlugins()
+	a.openFeatureModal("plugin-file-diff")
+	tt := ui.NewTester(a.view, 980, 720)
+	if e := tt.Click("文件对比触发词"); e != nil {
+		t.Fatal(e)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if a.pluginKeywordDraft != "" {
+		t.Fatal(a.pluginKeywordDraft)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.pluginKeyword("file-diff") != "" {
+		t.Fatal("回车未清除")
+	}
+	if e := tt.Click("恢复默认触发词"); e != nil {
+		t.Fatal(e)
+	}
+	tt.Frame()
+	if a.pluginKeyword("file-diff") != "diff" {
+		t.Fatal("恢复失败")
+	}
+	if e := tt.Click("文件对比触发词"); e != nil {
+		t.Fatal(e)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("zz")
+	tt.Frame()
+	if a.pluginKeyword("file-diff") != "diff" {
+		t.Fatal("编辑中不应立即保存")
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if a.pluginKeyword("file-diff") != "zz" {
+		t.Fatal("失焦未保存", a.pluginKeywordDraft)
+	}
+	if e := tt.Click("清除触发词"); e != nil {
+		t.Fatal(e)
+	}
+	tt.Frame()
+	if a.pluginKeyword("file-diff") != "" {
+		t.Fatal("清除按钮未生效")
 	}
 }

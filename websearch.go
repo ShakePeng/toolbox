@@ -21,14 +21,17 @@ func (a *app) webSearchPresets() []LauncherSearchEngine {
 	return presets
 }
 
-// webSearchEngines 返回可以实际使用的引擎：开关打开、触发词非空且地址带 %s。
+// webSearchEngines 返回可以实际使用的引擎：开关打开、有触发词或名称且地址带 %s。
 func (a *app) webSearchEngines() []LauncherSearchEngine {
 	if a == nil || a.configPlugin("web-search") == nil || !a.settings.LauncherWebSearchEnabled {
 		return nil
 	}
 	var out []LauncherSearchEngine
 	for _, eng := range a.settings.LauncherWebSearchEngines {
-		if strings.TrimSpace(eng.Command) == "" || !strings.Contains(eng.URL, "%s") {
+		if strings.TrimSpace(eng.Command) == "" {
+			eng.Command = strings.ReplaceAll(strings.TrimSpace(eng.Name), " ", "")
+		}
+		if eng.Command == "" || !strings.Contains(eng.URL, "%s") {
 			continue
 		}
 		out = append(out, eng)
@@ -158,7 +161,7 @@ func (a *app) webSearchCommandConflict(engineID, command string) string {
 	if a.isBuiltinCommand(command) {
 		return "“" + command + "”是内置命令，不能作为搜索触发词"
 	}
-	for _, reserved := range []string{a.vscodeCommand(), a.traeCommand(), a.forkCommand()} {
+	for _, reserved := range []string{a.imageCompressCommand(), a.vscodeCommand(), a.traeCommand(), a.forkCommand()} {
 		if strings.EqualFold(command, reserved) {
 			return "“" + command + "”已被快速打开触发词占用"
 		}
@@ -198,6 +201,9 @@ func (a *app) webSearchPrefix(id string) string {
 	}
 	for _, eng := range a.settings.LauncherWebSearchEngines {
 		if eng.ID == id {
+			if strings.TrimSpace(eng.Command) == "" {
+				return strings.ReplaceAll(strings.TrimSpace(eng.Name), " ", "")
+			}
 			return strings.TrimSpace(eng.Command)
 		}
 	}

@@ -19,4 +19,5 @@ if ! security find-identity -v -p codesigning | grep -Fq "\"$identity\""; then
 	exit 1
 fi
 
+export GOFLAGS="${GOFLAGS:-} -tags=toolboxdev"
 exec go tool mygo dev -sign "$identity" "$@"

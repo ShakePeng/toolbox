@@ -14,13 +14,13 @@ func TestLauncherAppNameKeys(t *testing.T) {
 		return map[string]string{paths[0]: "微信"}
 	}
 	defer func() { lookupSpotlightNames = orig }()
-	src := launcherSources{includeApps: true, apps: buildLauncherAppEntries([]mygo.InstalledApp{
+	src := buildLauncherAppEntries([]mygo.InstalledApp{
 		{Name: "WeChat", Path: "/apps/WeChat"},
 		{Name: "Visual Studio Code", Path: "/apps/editor"},
 		{Name: "WorkBuddy", Path: "/apps/buddy"},
 		{Name: "企业微信", Path: "/apps/work"},
 		{Name: "WX", Path: "/apps/wx"},
-	})}
+	})
 	for q, want := range map[string]string{
 		"微信": "微信", "weixin": "微信", "weix": "微信", "wechat": "微信",
 		"QYWX": "企业微信", "qiyeweixin": "企业微信", "wx": "WX",
@@ -111,22 +111,12 @@ func TestLauncherScoreMultiTerm(t *testing.T) {
 	}
 }
 
-func testLauncherSources() launcherSources {
-	return launcherSources{
-		includeApps:  true,
-		includeFiles: true,
-		apps: []launcherAppEntry{
-			{app: mygo.InstalledApp{Name: "Visual Studio Code", Path: "/Applications/Visual Studio Code.app"},
-				nameLower: "visual studio code", pathLower: "/applications/visual studio code.app", altLower: "visual studio code"},
-			{app: mygo.InstalledApp{Name: "Calendar", Path: "/System/Applications/Calendar.app"},
-				nameLower: "calendar", pathLower: "/system/applications/calendar.app", altLower: "calendar"},
-		},
-		files: []launcherFileEntry{
-			{path: "/Users/me/Documents/report.pdf", name: "report.pdf", dir: "/Users/me/Documents",
-				nameLower: "report.pdf", pathLower: "/users/me/documents/report.pdf", depth: 1, rank: 2},
-			{path: "/Users/me/Projects", name: "Projects", dir: "/Users/me",
-				nameLower: "projects", pathLower: "/users/me/projects", isDir: true, depth: 1, rank: 3},
-		},
+func testLauncherSources() []launcherAppEntry {
+	return []launcherAppEntry{
+		{app: mygo.InstalledApp{Name: "Visual Studio Code", Path: "/Applications/Visual Studio Code.app"},
+			nameLower: "visual studio code", pathLower: "/applications/visual studio code.app", altLower: "visual studio code"},
+		{app: mygo.InstalledApp{Name: "Calendar", Path: "/System/Applications/Calendar.app"},
+			nameLower: "calendar", pathLower: "/system/applications/calendar.app", altLower: "calendar"},
 	}
 }
 
@@ -136,47 +126,20 @@ func TestLauncherFilterEmptyQueryNoResults(t *testing.T) {
 	}
 }
 
-func TestLauncherFilterSources(t *testing.T) {
-	src := testLauncherSources()
-	src.includeApps = false
-	items := launcherFilter("report", src, 9)
-	if len(items) != 1 || items[0].kind != launcherKindFile {
-		t.Fatalf("关闭应用源后应只剩文件结果：%+v", items)
-	}
-
-	src = testLauncherSources()
-	src.includeFiles = false
-	items = launcherFilter("report", src, 9)
-	if len(items) != 0 {
-		t.Errorf("关闭文件源后不应返回文件：%+v", items)
-	}
-}
-
 func TestLauncherFilterOrderAndLimit(t *testing.T) {
 	src := testLauncherSources()
 	items := launcherFilter("c", src, 1)
 	if len(items) != 1 {
 		t.Fatalf("结果应被限制为 1 条，实际 %d", len(items))
 	}
-	if items[0].kind != launcherKindApp {
-		t.Errorf("同分时应用应排在文件前，实际 %+v", items[0])
-	}
-
-	items = launcherFilter("report", src, 9)
-	if len(items) != 1 || items[0].title != "report.pdf" {
-		t.Fatalf("应匹配 report.pdf：%+v", items)
-	}
 }
 
 func TestLauncherFilterDedupesSamePath(t *testing.T) {
-	src := launcherSources{
-		includeApps: true,
-		apps: []launcherAppEntry{
-			{app: mygo.InstalledApp{Name: "Code", Path: "/Applications/Code.app"},
-				nameLower: "code", pathLower: "/applications/code.app"},
-			{app: mygo.InstalledApp{Name: "Code Preview", Path: "/Applications/Code.app"},
-				nameLower: "code preview", pathLower: "/applications/code.app"},
-		},
+	src := []launcherAppEntry{
+		{app: mygo.InstalledApp{Name: "Code", Path: "/Applications/Code.app"},
+			nameLower: "code", pathLower: "/applications/code.app"},
+		{app: mygo.InstalledApp{Name: "Code Preview", Path: "/Applications/Code.app"},
+			nameLower: "code preview", pathLower: "/applications/code.app"},
 	}
 	items := launcherFilter("code", src, 9)
 	if len(items) != 1 {

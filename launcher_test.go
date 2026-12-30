@@ -9,13 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func newTestLauncherSession() (*launcherSession, *string, *string) {
+func newTestLauncherSession() (*launcherSession, *string) {
 	a := newSourceTestApp()
 	a.settings.LauncherSearchApps = true
-	a.settings.LauncherSearchFiles = true
 
 	launched := ""
-	opened := ""
 	s := &launcherSession{
 		app:        a,
 		appsLoaded: true,
@@ -25,29 +23,18 @@ func newTestLauncherSession() (*launcherSession, *string, *string) {
 			{app: mygo.InstalledApp{Name: "Code Runner", Path: "/Applications/Code Runner.app"},
 				nameLower: "code runner", pathLower: "/applications/code runner.app", altLower: "code runner"},
 		},
-		files: &launcherFileIndex{
-			built: true,
-			entries: []launcherFileEntry{
-				{path: "/Users/me/Documents/report.pdf", name: "report.pdf", dir: "/Users/me/Documents",
-					nameLower: "report.pdf", pathLower: "/users/me/documents/report.pdf", depth: 1, rank: 2},
-			},
-		},
 		icons: make(map[string]*launcherIcon),
 		launchApp: func(app mygo.InstalledApp) error {
 			launched = app.Name
 			return nil
 		},
-		openPath: func(path string) error {
-			opened = path
-			return nil
-		},
 	}
 	s.rebuildResults()
-	return s, &launched, &opened
+	return s, &launched
 }
 
 func TestLauncherViewRender(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.query = "code"
 	s.rebuildResults()
 	tt := ui.NewTester(s.view, launcherWidth, launcherHeight)
@@ -92,7 +79,7 @@ func TestBuiltinCommandConflict(t *testing.T) {
 
 // 启动器里的重建命令应只显示一条操作行，执行后清空查询并回到搜索框。
 func TestLauncherReindexCommand(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	for _, q := range []string{"reindex", "REINDEX", "rei", "index", "重建", "索引"} {
 		s.query = q
 		s.rebuildResults()
@@ -118,7 +105,7 @@ func TestLauncherReindexCommand(t *testing.T) {
 }
 
 func TestLauncherEmptyQueryHints(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.app.settings.ImageCompress.Enabled = true
 	registerDiff(t, s.app)
 	s.app.settings.ImageCompress.Command = "zipimg"
@@ -126,7 +113,7 @@ func TestLauncherEmptyQueryHints(t *testing.T) {
 	s.app.settings.Hotkeys.Translate = "Alt+D"
 	tt := ui.NewTester(s.view, launcherWidth, s.desiredHeight())
 
-	if tt.HasText("Visual Studio Code") || tt.HasText("Code Runner") || tt.HasText("report.pdf") {
+	if tt.HasText("Visual Studio Code") || tt.HasText("Code Runner") {
 		t.Errorf("空查询不应显示结果，实际文本：%q", tt.Texts())
 	}
 	for _, label := range []string{"触发词", "zipimg", "diff", "常用快捷键", "Esc"} {
@@ -197,7 +184,7 @@ func TestLauncherPlanHeight(t *testing.T) {
 }
 
 func TestLauncherDesiredHeight(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	if got, want := s.desiredHeight(), s.app.launcherHints().height(); got != want {
 		t.Errorf("空查询应包含提示区，高度 %d，实际 %d", want, got)
 	}
@@ -225,14 +212,14 @@ func TestLauncherDesiredHeight(t *testing.T) {
 }
 
 func TestLauncherFilterFollowsQuery(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	tt := ui.NewTester(s.view, launcherWidth, launcherHeight)
 
-	s.query = "report"
+	s.query = "studio"
 	s.rebuildResults()
 	tt.Frame()
-	if !tt.HasText("report.pdf") {
-		t.Fatalf("应显示文件结果，实际文本：%q", tt.Texts())
+	if !tt.HasText("Visual Studio Code") {
+		t.Fatalf("应显示应用结果，实际文本：%q", tt.Texts())
 	}
 	if tt.HasText("Code Runner") {
 		t.Errorf("不匹配的应用不应显示：%q", tt.Texts())
@@ -240,7 +227,7 @@ func TestLauncherFilterFollowsQuery(t *testing.T) {
 }
 
 func TestLauncherKeyboardSelectAndOpen(t *testing.T) {
-	s, launched, _ := newTestLauncherSession()
+	s, launched := newTestLauncherSession()
 	s.query = "code"
 	s.rebuildResults()
 	if len(s.results) < 2 {
@@ -275,7 +262,7 @@ func TestLauncherKeyboardSelectAndOpen(t *testing.T) {
 }
 
 func TestLauncherQuickOpen(t *testing.T) {
-	s, launched, _ := newTestLauncherSession()
+	s, launched := newTestLauncherSession()
 	s.query = "code"
 	s.rebuildResults()
 	tt := ui.NewTester(s.view, launcherWidth, s.desiredHeight())
@@ -302,7 +289,7 @@ func TestLauncherQuickOpen(t *testing.T) {
 }
 
 func TestLauncherImageCompressCompletes(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.app.settings.ImageCompress.Enabled = true
 	s.app.settings.ImageCompress.Command = "tiny"
 	s.query = "ti"
@@ -329,23 +316,8 @@ func TestLauncherSwitchProjectSource(t *testing.T) {
 	}
 }
 
-func TestLauncherOpensFile(t *testing.T) {
-	s, _, opened := newTestLauncherSession()
-	s.query = "report"
-	s.rebuildResults()
-	if len(s.results) != 1 {
-		t.Fatalf("应只匹配一个文件，实际 %d", len(s.results))
-	}
-	if !s.handleTextKey(ui.KeyEnter, 0) {
-		t.Fatal("Enter 应被消费")
-	}
-	if *opened != "/Users/me/Documents/report.pdf" {
-		t.Fatalf("应打开文件路径，实际 %q", *opened)
-	}
-}
-
 func TestLauncherEscapeAndNilWindow(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	if !s.handleTextKey(ui.KeyEscape, 0) {
 		t.Fatal("Esc 应被消费")
 	}
@@ -353,14 +325,13 @@ func TestLauncherEscapeAndNilWindow(t *testing.T) {
 }
 
 func TestLauncherDisabledSourcesHint(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.app.settings.LauncherSearchApps = false
-	s.app.settings.LauncherSearchFiles = false
 	s.query = "x"
 	s.rebuildResults()
 	tt := ui.NewTester(s.view, launcherWidth, launcherHeight)
 	if !tt.HasText("未启用任何搜索源") {
-		t.Fatalf("两个搜索源都关闭时应显示引导，实际文本：%q", tt.Texts())
+		t.Fatalf("应用搜索关闭时应显示引导，实际文本：%q", tt.Texts())
 	}
 	s.app.section = "settings"
 	tt.Key(0, ui.KeyEnter)
@@ -375,7 +346,7 @@ func TestLauncherSettingsPageHasNoSaveButton(t *testing.T) {
 	tt := ui.NewTester(a.view, 980, 900)
 
 	// 启动项卡片和唤起快捷键都收进功能中心，不再有独立启动器页。
-	for _, want := range []string{"应用搜索", "文件搜索", "网页搜索", "Fork 快速打开", "内置命令"} {
+	for _, want := range []string{"应用搜索", "网页搜索", "Fork 快速打开"} {
 		if !tt.HasText(want) {
 			t.Fatalf("功能中心应显示启动项 %q，实际文本：%q", want, tt.Texts())
 		}
@@ -398,7 +369,7 @@ func TestLauncherSettingsPageHasNoSaveButton(t *testing.T) {
 }
 
 func newTestProjectLauncher() (*launcherSession, *string) {
-	s, _, _ := newTestLauncherSession()
+	s, _ := newTestLauncherSession()
 	s.app.settings.LauncherVSCodeEnabled = true
 	s.app.settings.LauncherVSCodeCommand = "code"
 	s.app.settings.LauncherVSCodeFolders = []string{"/projects"}
@@ -572,7 +543,7 @@ func TestLauncherVSCodeSettingsVisible(t *testing.T) {
 	// 启动项卡片收在功能中心、位于功能卡网格下方，窗口要给足高度才点得到。
 	tt := ui.NewTester(a.view, 1080, 1700)
 	// 卡片上只有齿轮和开关，配置内容收在弹框里。
-	for _, want := range []string{"VS Code 快速打开", "应用搜索", "文件搜索"} {
+	for _, want := range []string{"VS Code 快速打开", "应用搜索"} {
 		if !tt.HasText(want) {
 			t.Errorf("功能中心应显示 %q，实际文本：%q", want, tt.Texts())
 		}
@@ -595,43 +566,43 @@ func TestLauncherVSCodeSettingsVisible(t *testing.T) {
 	}
 }
 
-func TestCommandsNavigation(t *testing.T) {
+func TestCommandsModal(t *testing.T) {
 	a := newTestApp()
 	// 欢迎卡文案里也提到命令，先完成引导收掉它，避免干扰断言。
 	a.settings.HasCompletedOnboarding = true
-	tt := ui.NewTester(a.view, 1080, 1400)
+	tt := ui.NewTester(a.view, 900, 640)
 
-	if !tt.HasText("内置命令") {
-		t.Fatalf("侧栏应有内置命令，实际文本：%q", tt.Texts())
+	if a.sectionVisible("commands") {
+		t.Fatalf("侧栏不应有内置命令，实际文本：%q", tt.Texts())
 	}
-	if tt.HasText("重新枚举已安装应用并重建文件索引") {
+	if tt.HasText("刷新已安装应用列表") {
 		t.Error("功能中心不应显示命令列表")
 	}
 	if err := tt.Click("内置命令"); err != nil {
 		t.Fatalf("打开内置命令失败：%v", err)
 	}
 	tt.Frame()
-	for _, want := range []string{"重新枚举已安装应用并重建文件索引", "从 GitHub Release 检查并安装新版本", "关闭应用，截图与翻译快捷键随之停止"} {
+	for _, want := range []string{"刷新已安装应用列表", "从 GitHub Release 检查并安装新版本", "关闭应用，截图与翻译快捷键随之停止"} {
 		if !tt.HasText(want) {
 			t.Errorf("打开后应显示 %q，实际文本：%q", want, tt.Texts())
 		}
 	}
 
-	if err := tt.Click("功能中心"); err != nil {
-		t.Fatalf("返回功能中心失败：%v", err)
+	if err := tt.Click("关闭内置命令"); err != nil {
+		t.Fatalf("关闭弹窗失败：%v", err)
 	}
 	tt.Frame()
-	if tt.HasText("重新枚举已安装应用并重建文件索引") {
-		t.Error("返回后不应显示命令列表")
+	if tt.HasText("刷新已安装应用列表") {
+		t.Error("关闭后不应显示命令列表")
 	}
 }
 
 func TestLauncherLastResultFits(t *testing.T) {
-	s, _, _ := newTestLauncherSession()
-	s.query = "report"
+	s, _ := newTestLauncherSession()
+	s.query = "studio"
 	for i := 0; i < launcherMaxResults; i++ {
-		name := fmt.Sprintf("report-%d.pdf", i)
-		s.results = append(s.results, launcherItem{kind: launcherKindFile, title: name, path: "/Documents/" + name, subtitle: "/Documents/" + name})
+		name := fmt.Sprintf("Studio-%d.app", i)
+		s.results = append(s.results, launcherItem{kind: launcherKindApp, title: name, path: "/Applications/" + name, subtitle: "/Applications/" + name})
 	}
 	s.selected = launcherMaxResults - 1
 	tt := ui.NewTester(s.view, launcherWidth, s.desiredHeight())

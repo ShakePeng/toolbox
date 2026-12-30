@@ -23,20 +23,26 @@ type launcherHints struct {
 
 func (a *app) launcherHints() launcherHints {
 	var h launcherHints
-	if a.plugins["image-compress"] != nil && a.settings.ImageCompress.Enabled {
+	if a.plugins["image-compress"] != nil && a.settings.ImageCompress.Enabled && a.imageCompressCommand() != "" {
 		h.triggers = append(h.triggers, launcherHint{"image-compress", "图片压缩", a.imageCompressCommand()})
 	}
 	for _, cmd := range a.pluginCommands {
 		if !cmd.enabled(a) {
 			continue
 		}
-		kw := cmd.Names[0]
+		kw := a.pluginKeyword(strings.TrimPrefix(string(cmd.ID), "plugin-"))
+		if kw == "" {
+			continue
+		}
 		if cmd.AcceptsText {
 			kw += " "
 		}
 		h.triggers = append(h.triggers, launcherHint{string(cmd.ID), cmd.Title, kw})
 	}
 	for _, src := range a.projectSources() {
+		if a.pluginKeyword(src.id) == "" {
+			continue
+		}
 		h.triggers = append(h.triggers, launcherHint{src.id, src.label, src.prefix + " "})
 		h.projects = append(h.projects, src.prefix)
 	}
