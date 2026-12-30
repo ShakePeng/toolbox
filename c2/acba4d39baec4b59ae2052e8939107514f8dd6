@@ -1,0 +1,28 @@
+custom_guide.go
+  s_325bf61b9a6bff::t_eab1aa0e1e4e9b 32,44-47
+README.md
+  s_325bf61b9a6bff::t_eab1aa0e1e4e9b 92
+go.mod
+  s_325bf61b9a6bff::t_eab1aa0e1e4e9b 8
+sdk/AGENTS.md
+  s_325bf61b9a6bff::t_eab1aa0e1e4e9b 13,56-65
+  s_325bf61b9a6bff::t_8eddb8f8f9a2a6 66
+sdk/README.md
+  s_325bf61b9a6bff::t_eab1aa0e1e4e9b 11,15,86-96,100-108,175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "c2acba4d39baec4b59ae2052e8939107514f8dd6",
+  "prompts": {},
+  "sessions": {
+    "s_325bf61b9a6bff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c49c-c369-7070-8a0a-f120c2dc097a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ShakePeng <14865846+ShakePeng@users.noreply.github.com>"
+    }
+  }
+}
